@@ -1,0 +1,75 @@
+# Cortex — .gitignore
+
+# ─── Environment ───────────────────────────────────────────────────────────────
+.env
+*.env.local
+!.env.example
+
+# ─── Python ────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+.venv/
+venv/
+env/
+pip-wheel-metadata/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# ─── Node / Next.js ────────────────────────────────────────────────────────────
+node_modules/
+.next/
+out/
+.npm
+*.tsbuildinfo
+
+# ─── Docker ────────────────────────────────────────────────────────────────────
+# Nothing — Dockerfiles are committed
+
+# ─── IDE ───────────────────────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.DS_Store
+Thumbs.db
+
+# ─── Generated gRPC stubs ──────────────────────────────────────────────────────
+# Generated files — regenerate with: make proto
+shared/proto/generated/*
+!shared/proto/generated/.gitkeep
+
+# ─── Logs ──────────────────────────────────────────────────────────────────────
+*.log
+logs/
+
+# ─── Test artifacts ────────────────────────────────────────────────────────────
+.pytest_cache/
+test-results/
+junit.xml
+
+# ─── Temporary repo clones (Indexing Service) ──────────────────────────────────
+/tmp/cortex-repos/
+
+# ─── OS ────────────────────────────────────────────────────────────────────────
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db

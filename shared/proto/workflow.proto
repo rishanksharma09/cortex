@@ -1,0 +1,54 @@
+syntax = "proto3";
+
+package cortex.v1;
+
+service WorkflowService {
+  rpc CreateReviewJob(CreateReviewJobRequest) returns (CreateReviewJobResponse);
+  rpc UpdateReviewStatus(UpdateReviewStatusRequest) returns (UpdateReviewStatusResponse);
+  rpc GetReviewJob(GetReviewJobRequest) returns (GetReviewJobResponse);
+  rpc ListReviewJobs(ListReviewJobsRequest) returns (ListReviewJobsResponse);
+}
+
+message CreateReviewJobRequest {
+  string pull_request_id = 1;
+  string repository_id = 2;
+}
+
+message CreateReviewJobResponse {
+  string review_job_id = 1;
+  string status = 2;
+}
+
+message UpdateReviewStatusRequest {
+  string review_job_id = 1;
+  string status = 2;
+}
+
+message UpdateReviewStatusResponse {
+  bool success = 1;
+}
+
+message GetReviewJobRequest {
+  string review_job_id = 1;
+}
+
+message GetReviewJobResponse {
+  string review_job_id = 1;
+  string pull_request_id = 2;
+  string status = 3;
+  int32 risk_score = 4;
+  string summary = 5;
+  string started_at = 6;
+  string completed_at = 7;
+}
+
+message ListReviewJobsRequest {
+  string organization_id = 1;
+  int32 page = 2;
+  int32 page_size = 3;
+}
+
+message ListReviewJobsResponse {
+  repeated GetReviewJobResponse jobs = 1;
+  int32 total = 2;
+}
