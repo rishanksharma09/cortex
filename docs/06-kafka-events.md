@@ -8,7 +8,7 @@
 
 # Purpose
 
-Kafka is the backbone of asynchronous communication.
+Kafka is the backbone of all asynchronous communication.
 
 Every significant workflow publishes an event.
 
@@ -18,253 +18,346 @@ Services communicate through events rather than direct dependencies.
 
 # Topic Naming Convention
 
+```
 engineering.<domain>.<event>
+```
 
-Example
-
-engineering.review.created
+Example: `engineering.review.created`
 
 ---
 
-# Topics
+# Complete Topic List
 
 ## engineering.repository.connected
 
-Producer
+**Producer:** GitHub Service
 
-GitHub Integration
+**Consumers:** Indexing Service
 
-Consumers
+**Trigger:** User connects a repository via the dashboard.
 
-* Indexing Service
+**Payload:**
+```json
+{
+  "eventId": "uuid",
+  "timestamp": "ISO8601",
+  "version": 1,
+  "repositoryId": "uuid",
+  "organizationId": "uuid",
+  "githubRepositoryId": 123456,
+  "defaultBranch": "main",
+  "traceContext": { "traceId": "...", "spanId": "..." }
+}
+```
 
 ---
 
 ## engineering.repository.indexed
 
-Producer
+**Producer:** Indexing Service
 
-Indexing Service
+**Consumers:** Workflow Service, Notification Service
 
-Consumers
+**Trigger:** Indexing Service finishes indexing a repository.
 
-* Workflow Service
-* Notification Service
+**Payload:**
+```json
+{
+  "eventId": "uuid",
+  "timestamp": "ISO8601",
+  "version": 1,
+  "repositoryId": "uuid",
+  "status": "SUCCESS | FAILED",
+  "lastIndexedSha": "abc123",
+  "traceContext": { "traceId": "...", "spanId": "..." }
+}
+```
 
 ---
 
 ## engineering.review.created
 
-Producer
+**Producer:** Workflow Service
 
-Workflow Service
+**Consumers:** Context Service
 
-Consumers
+**Trigger:** A new Pull Request is opened on GitHub and a Review Job is created.
 
-* Context Service
+**Payload:**
+```json
+{
+  "eventId": "uuid",
+  "timestamp": "ISO8601",
+  "version": 1,
+  "reviewJobId": "uuid",
+  "pullRequestId": "uuid",
+  "repositoryId": "uuid",
+  "githubPRNumber": 42,
+  "headSha": "abc123",
+  "baseSha": "def456",
+  "traceContext": { "traceId": "...", "spanId": "..." }
+}
+```
 
 ---
 
-## engineering.context.ready
+## engineering.context.bundle.ready
 
-Producer
+**Producer:** Context Service (after both context and memory phases complete)
 
-Context Service
+**Consumers:** Tool Service
 
-Consumers
+**Trigger:** Context Service has assembled the full ReviewContext + MemoryBundle.
 
-* Agent Orchestrator
+**Note:** This replaces the old `context.ready` + `memory.ready` separate events. Context Service now manages both internally using a Redis barrier and emits a single unified event.
 
----
-
-## engineering.memory.ready
-
-Producer
-
-Memory Service
-
-Consumers
-
-* Agent Orchestrator
+**Payload:**
+```json
+{
+  "eventId": "uuid",
+  "timestamp": "ISO8601",
+  "version": 1,
+  "reviewJobId": "uuid",
+  "repositoryId": "uuid",
+  "bundleRef": "redis:bundle:{reviewJobId}",
+  "traceContext": { "traceId": "...", "spanId": "..." }
+}
+```
 
 ---
 
 ## engineering.tools.completed
 
-Producer
+**Producer:** Tool Service
 
-Tool Service
+**Consumers:** AI Review Service
 
-Consumers
+**Trigger:** Tool Service finishes all static analysis for a Review Job.
 
-* Agent Orchestrator
-
----
-
-## engineering.agent.completed
-
-Producer
-
-Each AI Agent
-
-Consumers
-
-* Consensus Service
+**Payload:**
+```json
+{
+  "eventId": "uuid",
+  "timestamp": "ISO8601",
+  "version": 1,
+  "reviewJobId": "uuid",
+  "toolResultsRef": "redis:tools:{reviewJobId}",
+  "semgrepFindings": 3,
+  "secretsFound": 0,
+  "dependencyIssues": 1,
+  "traceContext": { "traceId": "...", "spanId": "..." }
+}
+```
 
 ---
 
 ## engineering.review.completed
 
-Producer
+**Producer:** AI Review Service (after Consensus Agent finishes)
 
-Consensus Service
+**Consumers:** GitHub Service
 
-Consumers
+**Trigger:** All selected agents have run and the Consensus Agent has produced the final review.
 
-* GitHub Review Service
+**Payload:**
+```json
+{
+  "eventId": "uuid",
+  "timestamp": "ISO8601",
+  "version": 1,
+  "reviewJobId": "uuid",
+  "pullRequestId": "uuid",
+  "riskScore": 74,
+  "findingsCount": 5,
+  "reviewRef": "postgres:findings:{reviewJobId}",
+  "traceContext": { "traceId": "...", "spanId": "..." }
+}
+```
 
 ---
 
 ## engineering.review.published
 
-Producer
+**Producer:** GitHub Service
 
-GitHub Review Service
+**Consumers:** Notification Service
 
-Consumers
+**Trigger:** GitHub Service has successfully posted the review to GitHub.
 
-* Analytics
-* Notification Service
+**Payload:**
+```json
+{
+  "eventId": "uuid",
+  "timestamp": "ISO8601",
+  "version": 1,
+  "reviewJobId": "uuid",
+  "pullRequestId": "uuid",
+  "githubReviewId": 987654,
+  "traceContext": { "traceId": "...", "spanId": "..." }
+}
+```
 
 ---
 
 ## engineering.feedback.received
 
-Producer
+**Producer:** GitHub Service (when developer reacts to a review comment)
 
-GitHub Review Service
+**Consumers:** AI Review Service
 
-Consumers
+**Trigger:** Developer accepts, rejects, or dismisses an AI suggestion.
 
-* Feedback Processor
+**Payload:**
+```json
+{
+  "eventId": "uuid",
+  "timestamp": "ISO8601",
+  "version": 1,
+  "findingId": "uuid",
+  "reviewJobId": "uuid",
+  "action": "ACCEPTED | REJECTED | MODIFIED | IGNORED",
+  "traceContext": { "traceId": "...", "spanId": "..." }
+}
+```
 
 ---
 
 ## engineering.pr.merged
 
-Producer
+**Producer:** GitHub Service
 
-GitHub Webhook Service
+**Consumers:** Indexing Service
 
-Consumers
+**Trigger:** A Pull Request is merged on GitHub.
 
-* Indexing Service
+**Payload:**
+```json
+{
+  "eventId": "uuid",
+  "timestamp": "ISO8601",
+  "version": 1,
+  "repositoryId": "uuid",
+  "pullRequestId": "uuid",
+  "mergedSha": "abc123",
+  "traceContext": { "traceId": "...", "spanId": "..." }
+}
+```
 
 ---
 
-# Event Payload
+# Dead Letter Topics
 
-Example
+Every topic has a corresponding Dead Letter Topic (DLT) for failed events.
 
-engineering.review.created
+| Topic | DLT |
+|---|---|
+| `engineering.review.created` | `engineering.review.created.dlt` |
+| `engineering.context.bundle.ready` | `engineering.context.bundle.ready.dlt` |
+| `engineering.tools.completed` | `engineering.tools.completed.dlt` |
+| `engineering.review.completed` | `engineering.review.completed.dlt` |
+| `engineering.repository.connected` | `engineering.repository.connected.dlt` |
+| `engineering.pr.merged` | `engineering.pr.merged.dlt` |
 
-```json
-{
-  "eventId": "...",
-  "timestamp": "...",
-  "repositoryId": "...",
-  "pullRequestId": "...",
-  "reviewJobId": "...",
-  "version": 1
-}
+DLTs are used for:
+- Malformed events
+- Repeated consumer failures (after 3 retries)
+- Manual inspection and replay
+
+---
+
+# Retry Strategy
+
+```
+Consumer processes event
+    │
+    ▼
+Failure
+    │
+    ▼
+Retry (attempt 1, delay: 1s)
+    │
+    ▼
+Retry (attempt 2, delay: 5s)
+    │
+    ▼
+Retry (attempt 3, delay: 30s)
+    │
+    ▼
+Publish to Dead Letter Topic
+    │
+    ▼
+Workflow Service marks ReviewJob as FAILED
 ```
 
 ---
 
 # Delivery Guarantees
 
-Preferred
+**At-least-once delivery.**
 
-At-least-once delivery.
+Every consumer must be idempotent.
 
-Consumers must therefore be idempotent.
-
----
-
-# Retry Strategy
-
-Consumer failure
-
-↓
-
-Retry
-
-↓
-
-Retry
-
-↓
-
-Retry
-
-↓
-
-Dead Letter Topic
-
----
-
-# Dead Letter Topics
-
-Example
-
-engineering.review.created.dlt
-
-Used for
-
-* malformed events
-* repeated failures
-* manual inspection
+Idempotency is achieved by:
+- Checking if a ReviewJob already has a `COMPLETED` context before rebuilding
+- Using `eventId` as a deduplication key stored in Redis (TTL: 24h)
 
 ---
 
 # Consumer Groups
 
-Each service owns its own consumer group.
+Each service owns exactly one consumer group.
 
-Examples
+| Consumer Group | Service |
+|---|---|
+| `context-service-group` | Context Service |
+| `indexing-service-group` | Indexing Service |
+| `tool-service-group` | Tool Service |
+| `ai-review-service-group` | AI Review Service |
+| `github-service-group` | GitHub Service |
+| `workflow-service-group` | Workflow Service |
+| `notification-service-group` | Notification Service |
 
-* context-service-group
-* indexing-service-group
-* orchestrator-group
-* github-review-group
-
-This allows horizontal scaling.
+This allows each service to scale independently.
 
 ---
 
-# Ordering
+# Event Ordering
 
-Ordering is required only within the same Review Job.
+Ordering is guaranteed per Review Job.
 
-Partition Key
+**Partition Key:** `reviewJobId`
 
-reviewJobId
-
-This guarantees all events for a review are processed in order.
+All events for the same Review Job are processed in the same partition, ensuring correct order.
 
 ---
 
 # Event Versioning
 
-Every event contains
+Every event contains a `version` field.
 
-version
+When the event schema changes:
 
-Future schema changes create
+- Old consumers continue reading `version: 1`
+- New consumers handle `version: 2`
+- No breaking changes to existing consumers
 
-version 2
+---
 
-without breaking older consumers.
+# Trace Context
+
+Every event payload includes a `traceContext` object:
+
+```json
+"traceContext": {
+  "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "spanId": "00f067aa0ba902b7",
+  "traceFlags": "01"
+}
+```
+
+Every consumer extracts this and continues the distributed trace.
+
+This allows a single PR review to be traced end-to-end from GitHub Webhook → GitHub Review Published in Jaeger.
 
 ---
 
@@ -275,17 +368,17 @@ without breaking older consumers.
 * Producers never know who consumes an event.
 * Consumers are idempotent.
 * Every long-running workflow is event-driven.
-* Synchronous communication should use gRPC instead of Kafka.
+* Synchronous communication uses gRPC only for fast queries.
+* Every event carries trace context.
 
 ---
 
 # Future Topics
 
-These are reserved for later platform versions.
+Reserved for later platform versions:
 
-* engineering.incident.created
-* engineering.deployment.completed
-* engineering.architecture.changed
-* engineering.release.created
-* engineering.alert.generated
-* engineering.analytics.updated
+* `engineering.incident.created`
+* `engineering.deployment.completed`
+* `engineering.architecture.changed`
+* `engineering.release.created`
+* `engineering.analytics.updated`

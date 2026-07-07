@@ -8,9 +8,9 @@
 
 # Purpose
 
-This document defines the core business entities of the Engineering Intelligence Platform.
+This document defines the core business entities of the Cortex Engineering Intelligence Platform.
 
-Every microservice, API, database schema, Kafka event and AI workflow revolves around these entities.
+Every microservice, API, database schema, Kafka event, and AI workflow revolves around these entities.
 
 The domain model is intentionally independent of implementation details.
 
@@ -32,40 +32,32 @@ AI is a consumer of this knowledge.
 
 Represents a company using the platform.
 
-### Attributes
+**Attributes:**
+- `organizationId`
+- `name`
+- `githubInstallationId`
+- `createdAt`
 
-* organizationId
-* name
-* githubInstallationId
-* createdAt
+**Relationships:**
+- Owns many Repositories
+- Owns many Users
 
-### Relationships
-
-Organization
-
-* owns many Repositories
-* owns many Users
+**Owned by:** Auth Service
 
 ---
 
 ## User
 
-Represents a platform user.
+Represents a platform user (developer, tech lead, admin).
 
-### Attributes
+**Attributes:**
+- `userId`
+- `githubId`
+- `email`
+- `role` — `ADMIN | MAINTAINER | DEVELOPER | VIEWER`
+- `organizationId`
 
-* userId
-* githubId
-* email
-* role
-* organizationId
-
-Roles
-
-* Admin
-* Maintainer
-* Developer
-* Viewer
+**Owned by:** Auth Service
 
 ---
 
@@ -73,30 +65,22 @@ Roles
 
 Represents a connected GitHub repository.
 
-### Attributes
+**Attributes:**
+- `repositoryId`
+- `githubRepositoryId`
+- `name`
+- `defaultBranch`
+- `language`
+- `indexingStatus` — `PENDING | INDEXING | READY | FAILED`
+- `lastIndexedSha` — HEAD SHA of the last successful index
+- `lastIndexedAt`
 
-* repositoryId
-* githubRepositoryId
-* name
-* defaultBranch
-* language
-* indexingStatus
+**Relationships:**
+- Contains Pull Requests
+- Contains Code Entities (in Neo4j)
+- Contains Knowledge Documents (in Qdrant)
 
-States
-
-* Pending
-* Indexing
-* Ready
-* Failed
-
-Relationships
-
-Repository
-
-* contains Pull Requests
-* contains Code Entities
-* contains Architecture Documents
-* contains Knowledge Documents
+**Owned by:** Workflow Service (status), Indexing Service (indexing metadata)
 
 ---
 
@@ -104,296 +88,297 @@ Repository
 
 Represents a GitHub Pull Request.
 
-### Attributes
+**Attributes:**
+- `pullRequestId`
+- `repositoryId`
+- `githubNumber`
+- `title`
+- `author` — GitHub username
+- `baseBranch`
+- `headBranch`
+- `headSha`
+- `status` — `OPEN | CLOSED | MERGED`
 
-* pullRequestId
-* repositoryId
-* githubNumber
-* title
-* author
-* baseBranch
-* headBranch
-* status
+**Relationships:**
+- Belongs to a Repository
+- Creates exactly one Review Job when opened
 
-Status
-
-* Open
-* Closed
-* Merged
+**Owned by:** GitHub Service
 
 ---
 
 ## Review Job
 
-Every PR creates exactly one Review Job.
+The central entity of the review workflow. Every Pull Request creates exactly one Review Job.
 
-### Attributes
+**Attributes:**
+- `reviewJobId`
+- `pullRequestId`
+- `status` — `CREATED | RUNNING | COMPLETED | FAILED`
+- `riskScore` — 0–100 (null until completed)
+- `summary` — final review summary text
+- `agentsRun` — list of agents that executed
+- `startedAt`
+- `completedAt`
 
-* reviewJobId
-* pullRequestId
-* status
-* startedAt
-* completedAt
+**Relationships:**
+- Belongs to a Pull Request
+- Contains many Agent Executions
+- Contains many Findings
 
-Status
-
-* Created
-* Running
-* Waiting
-* Completed
-* Failed
+**Owned by:** Workflow Service
 
 ---
 
 ## Agent Execution
 
-Represents one AI agent execution.
+Represents one AI agent invocation for a Review Job.
 
-### Attributes
+Records observability data for cost tracking and performance monitoring.
 
-* executionId
-* reviewJobId
-* agentType
-* model
-* tokens
-* latency
-* status
+**Attributes:**
+- `executionId`
+- `reviewJobId`
+- `agentType` — `SECURITY | ARCHITECTURE | TESTING | CONSENSUS`
+- `model` — e.g., `"gemini-2.0-flash"`
+- `provider` — e.g., `"google"`
+- `tokensInput`
+- `tokensOutput`
+- `latencyMs`
+- `status` — `SUCCESS | FAILED | SKIPPED`
 
-Relationships
-
-Review Job
-
-↓
-
-contains many
-
-↓
-
-Agent Executions
+**Owned by:** AI Review Service
 
 ---
 
 ## Finding
 
-A Finding is a recommendation produced by an AI agent.
+A specific recommendation produced by an AI agent. Every Finding must include evidence.
 
-Examples
+**Attributes:**
+- `findingId`
+- `reviewJobId`
+- `agentType` — which agent produced this finding
+- `severity` — `CRITICAL | HIGH | MEDIUM | LOW | INFO`
+- `confidence` — 0.0 to 1.0
+- `file` — relative file path
+- `line` — line number (nullable)
+- `recommendation` — actionable text
+- `evidence` — structured list of supporting evidence
 
-* Security Issue
-* Architecture Violation
-* Missing Tests
+**Evidence Types:**
+- `SEMGREP_FINDING` — static analysis match
+- `SECRET_FOUND` — detected credential
+- `DEPENDENCY_CVE` — known vulnerability
+- `SIMILAR_INCIDENT` — historical production incident
+- `ADR_VIOLATION` — conflict with an Architecture Decision Record
+- `CODING_STANDARD` — violation of team standard
+- `GRAPH_RELATIONSHIP` — impact via knowledge graph
 
-Attributes
-
-* findingId
-* severity
-* confidence
-* evidence
-* recommendation
-* agent
-
-Severity
-
-* Critical
-* High
-* Medium
-* Low
-* Informational
+**Owned by:** AI Review Service
 
 ---
 
 ## Human Feedback
 
-Represents developer feedback on AI output.
+Represents a developer's response to an AI Finding.
 
-States
+**Attributes:**
+- `feedbackId`
+- `findingId`
+- `userId`
+- `action` — `ACCEPTED | REJECTED | MODIFIED | IGNORED`
+- `comment` — optional developer note
+- `createdAt`
 
-* Accepted
-* Rejected
-* Modified
-* Ignored
+This entity is the foundation of the platform's continuous learning loop.
 
-This entity allows the platform to improve over time.
+**Owned by:** AI Review Service
 
 ---
 
 ## Knowledge Document
 
-Represents any document that contributes to engineering knowledge.
+Represents any document that contributes to engineering knowledge. Stored as a vector embedding in Qdrant.
 
-Examples
+**Examples:**
+- README.md
+- Architecture Decision Records (ADRs)
+- Wiki pages
+- API documentation
+- Coding standards documents
 
-* README
-* ADR
-* Wiki
-* API Documentation
-* Coding Standards
+**Attributes:**
+- `documentId`
+- `repositoryId`
+- `documentType` — `ADR | README | CODING_STANDARD | API_DOC | PR_SUMMARY | INCIDENT`
+- `title`
+- `source` — relative file path
+- `content` — raw text
+- `embedding` — vector (stored in Qdrant)
+- `lastIndexedSha`
 
-Stored in the Vector Database.
+**Owned by:** Indexing Service (writes), Context Service (reads)
 
 ---
 
 ## Code Entity
 
-Represents source code components.
+Represents a source code component. Stored as a node in Neo4j.
 
-Examples
+**Examples:**
+- Package / Module
+- Class / Interface
+- Function / Method
 
-* Package
-* Module
-* Class
-* Interface
-* Method
-* Function
+**Attributes:**
+- `entityId`
+- `repositoryId`
+- `type` — `PACKAGE | MODULE | CLASS | FUNCTION | FILE`
+- `name`
+- `filePath`
+- `language`
+- `lastVerifiedAt` — freshness timestamp
 
-Stored as metadata.
-
----
-
-## Service
-
-Represents a logical service inside the repository.
-
-Examples
-
-* Payment Service
-* Auth Service
-* Notification Service
-
-Relationships
-
-Service
-
-* calls other Services
-* exposes APIs
-* publishes Events
-* consumes Events
-
-Stored in Neo4j.
+**Owned by:** Indexing Service (writes), Context Service (reads)
 
 ---
 
-## Incident
+## Service (Engineering Service)
 
-Represents historical production incidents.
+Represents a logical service inside the repository (not a platform microservice).
 
-Contains
+**Examples:**
+- Payment Service (a module inside the reviewed codebase)
+- Auth Service (inside the customer's code)
+- Notification Service (inside the customer's code)
 
-* title
-* root cause
-* affected services
-* resolution
+**Attributes:**
+- `serviceId`
+- `repositoryId`
+- `name`
+- `owner` — GitHub username
+- `lastVerifiedAt`
 
-Future versions will integrate with incident management systems.
+**Relationships:**
+- Calls other Services
+- Exposes APIs
+- Publishes Events
+- Consumes Events
+- Affected by Incidents
+- Related to ADRs
+
+**Stored in:** Neo4j
+
+**Owned by:** Indexing Service (writes), Context Service (reads)
 
 ---
 
 ## Architecture Decision (ADR)
 
-Represents engineering decisions.
+Represents an engineering decision made by the team.
 
-Contains
+**Attributes:**
+- `title`
+- `decision`
+- `rationale`
+- `alternatives`
+- `status` — `ACCEPTED | DEPRECATED | SUPERSEDED`
+- `relatedServices` — list of affected services
 
-* decision
-* rationale
-* alternatives
-* related services
+**Stored in:** Qdrant (vector) + Neo4j (relationship node)
 
-Stored as searchable engineering knowledge.
+**Owned by:** Indexing Service
+
+---
+
+# Context Bundle
+
+The `ContextBundle` is not a database entity — it is a transient data structure assembled by the Context Service and stored temporarily in Redis.
+
+It contains everything the AI agents need to review a Pull Request:
+
+```
+ContextBundle
+  ├── ReviewContext (deterministic)
+  │     ├── changedFiles
+  │     ├── gitDiff
+  │     ├── gitHistory
+  │     ├── codeMetadata
+  │     └── dependencyGraph
+  │
+  └── MemoryBundle (retrieved)
+        ├── similarPullRequests
+        ├── architectureDecisions (ADRs)
+        ├── codingStandards
+        ├── graphContext (affected services, owners)
+        └── relevantDocuments
+```
 
 ---
 
 # Aggregate Relationships
 
+```
 Organization
-
-↓
-
-Repositories
-
-↓
-
-Pull Requests
-
-↓
-
-Review Jobs
-
-↓
-
-Agent Executions
-
-↓
-
-Findings
-
-↓
-
-Developer Feedback
+    │
+    └── has many → Repositories
+                        │
+                        └── has many → Pull Requests
+                                            │
+                                            └── has one → Review Job
+                                                              │
+                                                              ├── has many → Agent Executions
+                                                              │
+                                                              └── has many → Findings
+                                                                                │
+                                                                                └── has many → Human Feedback
+```
 
 ---
 
-# Knowledge Layer
+# Knowledge Layer Relationships
 
+```
 Repository
-
-↓
-
-Code Entities
-
-↓
-
-Knowledge Documents
-
-↓
-
-Knowledge Graph
-
-↓
-
-Vector Database
-
-↓
-
-Context Service
-
-↓
-
-AI Agents
+    │
+    ├── contains → Code Entities (Neo4j nodes)
+    ├── contains → Services (Neo4j nodes)
+    └── contains → Knowledge Documents (Qdrant vectors)
+                        │
+                        ▼
+                  Context Service
+                        │
+                        ▼
+                   AI Agents (read-only consumers)
+```
 
 ---
 
 # Domain Rules
 
-1. Every Pull Request creates exactly one Review Job.
-
-2. Every Review Job contains one or more Agent Executions.
-
-3. Every Agent Execution produces zero or more Findings.
-
-4. Findings are merged by the Consensus Service.
-
+1. Every Pull Request creates **exactly one** Review Job.
+2. Every Review Job contains **one or more** Agent Executions.
+3. Every Agent Execution produces **zero or more** Findings.
+4. Findings are merged and ranked by the Consensus Agent.
 5. Human Feedback is stored independently from Findings.
-
-6. Only merged Pull Requests modify repository knowledge.
-
-7. Closed or rejected Pull Requests only update review history.
+6. **Only merged Pull Requests modify repository knowledge** (Neo4j + Qdrant).
+7. Closed (unmerged) Pull Requests only update review history.
+8. Repository knowledge is updated by the Indexing Service exclusively.
+9. Context Service reads knowledge — it never writes to it.
+10. Every Finding must include at least one piece of evidence.
 
 ---
 
 # Future Entities
 
-These are intentionally excluded from the MVP.
+Intentionally excluded from the MVP:
 
-* Deployment
-* Build
-* Release
-* Jira Ticket
-* Slack Conversation
-* Kubernetes Cluster
-* Production Metrics
-* Alert
-* Runbook
-* Cost Analytics
-
-These will become first-class entities in future versions.
+- `Deployment` — future Deployment Advisor feature
+- `Build` — CI/CD integration
+- `Release` — version tracking
+- `Incident` — Sentry/PagerDuty integration
+- `JiraTicket` — Jira integration
+- `SlackMessage` — Slack integration
+- `ProductionMetric` — runtime performance data
+- `Runbook` — operational documentation

@@ -8,462 +8,301 @@
 
 # Purpose
 
-This document defines how services communicate inside the Engineering Intelligence Platform.
+This document defines how services communicate inside the Cortex Engineering Platform.
 
-The platform intentionally supports multiple communication mechanisms because different interactions have different requirements.
+The platform uses three communication mechanisms:
 
-The communication mechanisms are:
-
-- REST APIs
-- gRPC
-- Kafka
-- GitHub Webhooks
-
-Each communication type serves a different purpose.
+| Mechanism | Used For |
+|---|---|
+| REST | Frontend ↔ API Gateway only |
+| gRPC | Fast synchronous service-to-service queries |
+| Kafka | All asynchronous events and long-running workflows |
 
 ---
 
 # Communication Principles
 
-## 1. Use REST for External Clients
+## 1. REST — External Boundary Only
 
-Only the frontend communicates using REST.
+Only the frontend communicates with the platform using REST.
 
 ```
-Frontend
+Frontend (Next.js)
       │
- REST API
+  REST (HTTPS)
       │
-API Gateway
+  API Gateway
 ```
 
-REST is never used for service-to-service communication.
+REST is **never** used for service-to-service communication.
 
 ---
 
-## 2. Use gRPC for Internal Synchronous Calls
+## 2. gRPC — Fast Synchronous Queries Only
 
-When one service immediately needs a response from another service, use gRPC.
+gRPC is used when a service needs an immediate response and the call is fast (sub-second database reads, token validation).
 
-Example
+```
+API Gateway  →  Auth Service.ValidateToken()
+API Gateway  →  Workflow Service.GetReviewJob()
+```
 
+gRPC is **never** used for heavy work (indexing, context building, AI).
+
+---
+
+## 3. Kafka — All Async Work
+
+Kafka is used for everything that happened (facts) and everything that takes more than a few milliseconds.
+
+```
+Workflow Service  →publish→  engineering.review.created
+Context Service   →publish→  engineering.context.bundle.ready
+Tool Service      →publish→  engineering.tools.completed
+AI Review Service →publish→  engineering.review.completed
+```
+
+Kafka is **never** used to ask a question — only to announce facts.
+
+---
+
+## 4. Services Never Share Databases
+
+Every service owns its own data. Cross-service data access goes through APIs only.
+
+✅ Correct:
 ```
 Workflow Service
-
-↓
-
+    │
+    │ gRPC: GetReviewContext()
+    ▼
 Context Service
+    │
+    ▼
+Redis (owned by Context Service)
 ```
 
-The Workflow Service cannot continue until the Context Service returns the Review Context.
-
----
-
-## 3. Use Kafka for Asynchronous Events
-
-Kafka is used whenever something **happened**.
-
-Examples
-
-- Pull Request Created
-- Repository Indexed
-- Review Completed
-
-Kafka is never used to ask questions.
-
----
-
-## 4. Services Never Access Another Service's Database
-
-Every service owns its data.
-
-Correct
-
+❌ Wrong:
 ```
-Workflow
-
-↓
-
-gRPC
-
-↓
-
-Memory Service
-
-↓
-
-Neo4j
-```
-
-Wrong
-
-```
-Workflow
-
-↓
-
-Neo4j
+Workflow Service
+    │
+    ▼
+Redis (bypasses Context Service)
 ```
 
 ---
 
 # Communication Matrix
 
-| From | To | Protocol |
-|------|----|----------|
-| Frontend | API Gateway | REST |
-| API Gateway | GitHub Service | gRPC |
-| API Gateway | Workflow Service | gRPC |
-| Workflow Service | Kafka | Publish |
-| GitHub Service | Kafka | Publish |
-| Kafka | Context Service | Consume |
-| Context Service | Memory Service | gRPC |
-| Context Service | Tool Service | gRPC |
-| Context Service | AI Review Service | gRPC |
-| AI Review Service | Memory Service | gRPC |
-| AI Review Service | Tool Service | gRPC |
-| AI Review Service | Agent Runtime | Internal |
-| GitHub Service | GitHub API | REST |
+| From | To | Protocol | Call / Topic |
+|---|---|---|---|
+| Frontend | API Gateway | REST | `/api/v1/*` |
+| API Gateway | Auth Service | gRPC | `ValidateToken()` |
+| API Gateway | Workflow Service | gRPC | `GetReviewJob()`, `ListReviewJobs()` |
+| GitHub Service | Kafka | Publish | `engineering.repository.connected` |
+| GitHub Service | Kafka | Publish | `engineering.pr.opened` |
+| GitHub Service | Kafka | Publish | `engineering.pr.merged` |
+| GitHub Service | Kafka | Publish | `engineering.review.published` |
+| GitHub Service | Kafka | Publish | `engineering.feedback.received` |
+| Workflow Service | Kafka | Publish | `engineering.review.created` |
+| Context Service | Kafka | Consume | `engineering.review.created` |
+| Context Service | Kafka | Publish | `engineering.context.bundle.ready` |
+| Indexing Service | Kafka | Consume | `engineering.repository.connected` |
+| Indexing Service | Kafka | Consume | `engineering.pr.merged` |
+| Indexing Service | Kafka | Publish | `engineering.repository.indexed` |
+| Tool Service | Kafka | Consume | `engineering.context.bundle.ready` |
+| Tool Service | Kafka | Publish | `engineering.tools.completed` |
+| AI Review Service | Kafka | Consume | `engineering.tools.completed` |
+| AI Review Service | Kafka | Publish | `engineering.review.completed` |
+| AI Review Service | Kafka | Consume | `engineering.feedback.received` |
+| GitHub Service | Kafka | Consume | `engineering.review.completed` |
+| Notification Service | Kafka | Consume | `engineering.review.published` |
+| Notification Service | Kafka | Consume | `engineering.repository.indexed` |
+| GitHub Service | GitHub API | REST | External API calls |
 
 ---
 
-# REST APIs
+# REST API — API Gateway
 
-REST exists only between the frontend and API Gateway.
+Base URL: `/api/v1`
 
-Base URL
-
-```
-/api/v1
-```
+All requests must include a valid JWT in the `Authorization: Bearer <token>` header except the auth endpoints.
 
 ---
 
-## Authentication
+## Authentication Endpoints
 
-POST
+**POST** `/auth/github/login`
+> Redirects user to GitHub OAuth.
 
-```
-/auth/github/login
-```
+**GET** `/auth/github/callback`
+> Processes GitHub OAuth callback. Returns JWT.
 
-Redirects user to GitHub OAuth.
+**GET** `/auth/me`
+> Returns authenticated user profile.
 
----
-
-GET
-
-```
-/auth/github/callback
-```
-
-Processes GitHub OAuth callback.
+**POST** `/auth/logout`
+> Invalidates session.
 
 ---
 
-GET
+## Repository Endpoints
 
-```
-/auth/me
-```
+**GET** `/repositories`
+> Returns all repositories for the authenticated organization.
 
-Returns authenticated user.
+**POST** `/repositories/connect`
+> Connects a GitHub repository to the platform.
 
----
+**GET** `/repositories/:id`
+> Returns repository details and indexing status.
 
-POST
-
-```
-/auth/logout
-```
-
-Destroys session.
+**POST** `/repositories/:id/reindex`
+> Manually triggers a full repository re-index.
 
 ---
 
-# Repository APIs
+## Review Endpoints
 
-GET
+**GET** `/reviews`
+> Returns all Review Jobs for the authenticated organization. Supports pagination.
 
-```
-/repositories
-```
+**GET** `/reviews/:id`
+> Returns full Review Job details including findings.
 
-Returns all repositories.
-
----
-
-POST
-
-```
-/repositories/connect
-```
-
-Connect repository.
+**POST** `/reviews/:id/retry`
+> Retries a failed Review Job.
 
 ---
 
-GET
+## Health Endpoints
 
-```
-/repositories/:id
-```
+**GET** `/health`
+> Returns platform health status. Used by load balancers.
 
-Repository details.
-
----
-
-POST
-
-```
-/repositories/:id/reindex
-```
-
-Triggers repository indexing.
-
----
-
-# Review APIs
-
-GET
-
-```
-/reviews
-```
-
-Returns Review Jobs.
-
----
-
-GET
-
-```
-/reviews/:id
-```
-
-Returns Review Details.
-
----
-
-POST
-
-```
-/reviews/:id/retry
-```
-
-Retries failed review.
-
----
-
-# Health APIs
-
-GET
-
-```
-/health
-```
-
-Returns platform status.
-
----
-
-GET
-
-```
-/metrics
-```
-
-Prometheus metrics.
+**GET** `/metrics`
+> Returns Prometheus metrics.
 
 ---
 
 # gRPC Services
 
-Internal communication only.
+Internal communication only. All gRPC services require a valid service-account JWT in the `authorization` metadata header.
+
+---
+
+## Auth Service
+
+```protobuf
+service AuthService {
+  rpc ValidateToken(ValidateTokenRequest) returns (ValidateTokenResponse);
+  rpc GetUser(GetUserRequest) returns (GetUserResponse);
+}
+```
+
+Timeout: **3 seconds**
 
 ---
 
 ## Workflow Service
 
-Methods
-
-```
-CreateReviewJob()
-
-UpdateReviewStatus()
-
-GetReviewJob()
-```
-
----
-
-## Context Service
-
-Methods
-
-```
-BuildReviewContext()
-
-GetRepositoryMetadata()
-
-GetGitHistory()
+```protobuf
+service WorkflowService {
+  rpc CreateReviewJob(CreateReviewJobRequest) returns (CreateReviewJobResponse);
+  rpc UpdateReviewStatus(UpdateReviewStatusRequest) returns (UpdateReviewStatusResponse);
+  rpc GetReviewJob(GetReviewJobRequest) returns (GetReviewJobResponse);
+  rpc ListReviewJobs(ListReviewJobsRequest) returns (ListReviewJobsResponse);
+}
 ```
 
-Returns
-
-```
-ReviewContext
-```
-
----
-
-## Memory Service
-
-Methods
-
-```
-RetrieveMemory()
-
-RetrieveDocuments()
-
-RetrieveGraphContext()
-
-RetrieveSimilarPRs()
-```
-
-Returns
-
-```
-MemoryBundle
-```
-
----
-
-## Tool Service
-
-Methods
-
-```
-RunSemgrep()
-
-RunSecretScan()
-
-RunDependencyScan()
-
-RunCoverage()
-
-RunLint()
-```
-
-Returns
-
-```
-ToolResults
-```
-
----
-
-## AI Review Service
-
-Methods
-
-```
-ReviewPullRequest()
-
-RunConsensus()
-
-GenerateReviewSummary()
-```
-
-Returns
-
-```
-FinalReview
-```
+Timeout: **5 seconds**
 
 ---
 
 # Common DTOs
 
----
-
 ## Repository
-
 ```json
 {
-  "repositoryId":"",
-  "name":"",
-  "language":"",
-  "defaultBranch":""
+  "repositoryId": "uuid",
+  "organizationId": "uuid",
+  "name": "my-repo",
+  "language": "Python",
+  "defaultBranch": "main",
+  "indexingStatus": "READY | PENDING | INDEXING | FAILED",
+  "lastIndexedAt": "ISO8601"
 }
 ```
 
----
-
-## ReviewContext
-
+## ReviewJob
 ```json
 {
-  "reviewJobId":"",
-  "repositoryId":"",
-  "changedFiles":[],
-  "gitDiff":"",
-  "dependencies":[],
-  "gitHistory":[],
-  "metadata":{}
+  "reviewJobId": "uuid",
+  "pullRequestId": "uuid",
+  "repositoryId": "uuid",
+  "status": "CREATED | RUNNING | COMPLETED | FAILED",
+  "startedAt": "ISO8601",
+  "completedAt": "ISO8601"
 }
 ```
 
----
-
-## MemoryBundle
-
+## ContextBundle
 ```json
 {
-  "documents":[],
-  "similarPullRequests":[],
-  "architectureDecisions":[],
-  "codingStandards":[],
-  "incidents":[]
+  "reviewJobId": "uuid",
+  "repositoryId": "uuid",
+  "changedFiles": ["src/auth.py", "src/models.py"],
+  "gitDiff": "...",
+  "dependencies": [],
+  "gitHistory": [],
+  "metadata": {},
+  "memoryBundle": {
+    "documents": [],
+    "similarPullRequests": [],
+    "architectureDecisions": [],
+    "codingStandards": [],
+    "graphContext": {}
+  }
 }
 ```
-
----
 
 ## ToolResults
-
 ```json
 {
-  "semgrep":[],
-  "dependencyScan":[],
-  "coverage":{},
-  "lint":{}
+  "reviewJobId": "uuid",
+  "semgrep": [],
+  "secretScan": [],
+  "dependencyScan": [],
+  "lint": {},
+  "coverage": {}
 }
 ```
-
----
 
 ## ReviewFinding
-
 ```json
 {
-  "severity":"HIGH",
-  "confidence":0.92,
-  "recommendation":"",
-  "evidence":[]
+  "findingId": "uuid",
+  "reviewJobId": "uuid",
+  "agentType": "SECURITY | ARCHITECTURE | TESTING",
+  "severity": "CRITICAL | HIGH | MEDIUM | LOW | INFO",
+  "confidence": 0.92,
+  "file": "src/auth.py",
+  "line": 42,
+  "recommendation": "...",
+  "evidence": []
 }
 ```
 
----
-
 ## FinalReview
-
 ```json
 {
-  "summary":"",
-  "riskScore":82,
-  "findings":[],
-  "confidence":0.91
+  "reviewJobId": "uuid",
+  "summary": "...",
+  "riskScore": 74,
+  "findings": [],
+  "agentsRun": ["SECURITY", "ARCHITECTURE", "TESTING"],
+  "confidence": 0.91,
+  "totalTokensUsed": 12400
 }
 ```
 
@@ -471,173 +310,132 @@ FinalReview
 
 # GitHub Webhooks
 
-GitHub sends events to
+GitHub sends events to the **GitHub Service**:
 
 ```
-POST
-
-/webhooks/github
+POST /webhooks/github
 ```
 
-Supported events
+Supported events:
 
-- Pull Request Opened
-- Pull Request Updated
-- Pull Request Closed
-- Pull Request Merged
-- Push
-- Installation Created
+| Event | Action |
+|---|---|
+| `pull_request` | opened, synchronize, closed |
+| `push` | direct push to main (for reconciliation) |
+| `installation` | created, deleted |
+| `pull_request_review_comment` | created (for feedback capture) |
 
-Webhook signatures are verified before processing.
-
----
-
-# Authentication
-
-External
-
-GitHub OAuth
-
-Internal
-
-gRPC service authentication using JWT or mTLS (future).
+All webhook payloads are verified using HMAC-SHA256 signature before processing.
 
 ---
 
-# Timeouts
+# Inter-Service Authentication
 
-REST
+## External (Frontend → API Gateway)
 
-30 seconds
+GitHub OAuth → JWT issued by Auth Service → sent as `Authorization: Bearer <token>` in every request.
+
+## Internal (Service → Service gRPC)
+
+Each service is issued a **service-account JWT** at startup (signed by Auth Service's private key).
+
+Every gRPC client includes this token in metadata:
+```
+authorization: Bearer <service-account-jwt>
+```
+
+Every gRPC server validates:
+1. Token is valid (not expired, correct signature)
+2. Caller service is in the allowlist for this method
 
 ---
 
-gRPC
+# Timeout Policy
 
-5 seconds
+| Call Type | Timeout |
+|---|---|
+| REST (frontend) | 30 seconds |
+| gRPC — Auth Service | 3 seconds |
+| gRPC — Workflow Service | 5 seconds |
+| LLM call (per agent) | 120 seconds |
+| Repository Indexing | No timeout (async) |
+| Full Review Pipeline | No timeout (async) |
 
----
-
-AI Review
-
-10 minutes
-
----
-
-Repository Indexing
-
-No timeout.
-
-Runs asynchronously.
+> All heavy work is asynchronous. Timeouts only apply to synchronous gRPC calls.
 
 ---
 
 # Idempotency
 
-Every Review Job contains
+Every event consumer is idempotent.
 
-```
-reviewJobId
-```
+Idempotency implemented via:
+- `eventId` stored in Redis with TTL 24h
+- If `eventId` seen before → skip processing, ack the message
 
-Repeated events for the same Review Job should never create duplicate reviews.
-
-Consumers must be idempotent.
+Every Review Job has a `reviewJobId` — duplicate events for the same job never create duplicate reviews.
 
 ---
 
 # Error Codes
 
-REST
+## REST
 
 | Code | Meaning |
-|------|---------|
-|200|Success|
-|201|Created|
-|400|Bad Request|
-|401|Unauthorized|
-|403|Forbidden|
-|404|Not Found|
-|409|Conflict|
-|429|Rate Limited|
-|500|Internal Error|
+|---|---|
+| 200 | Success |
+| 201 | Created |
+| 400 | Bad Request |
+| 401 | Unauthorized |
+| 403 | Forbidden |
+| 404 | Not Found |
+| 409 | Conflict |
+| 429 | Rate Limited |
+| 500 | Internal Error |
+
+## gRPC
+
+- `OK`
+- `INVALID_ARGUMENT`
+- `NOT_FOUND`
+- `DEADLINE_EXCEEDED`
+- `UNAUTHENTICATED`
+- `PERMISSION_DENIED`
+- `INTERNAL`
+- `UNAVAILABLE`
 
 ---
 
-gRPC
+# API Versioning
 
-- OK
-- INVALID_ARGUMENT
-- NOT_FOUND
-- DEADLINE_EXCEEDED
-- INTERNAL
-- UNAVAILABLE
-
----
-
-# Versioning
-
-REST
-
-```
-/api/v1
-```
-
-gRPC
-
-Proto versioning.
-
-Kafka
-
-Event version field.
+| Protocol | Strategy |
+|---|---|
+| REST | URL versioning: `/api/v1`, `/api/v2` |
+| gRPC | Proto package versioning: `cortex.v1`, `cortex.v2` |
+| Kafka | `version` field in every event payload |
 
 ---
 
 # Design Decisions
 
-Why REST?
+**Why REST only at the boundary?**
+Frontend requirements are simple CRUD operations. REST is the simplest choice for browser clients.
 
-Simple frontend integration.
+**Why gRPC internally?**
+Binary serialization, strong typing via protobufs, lower latency than REST. Perfect for fast synchronous queries between services.
 
----
+**Why Kafka for everything else?**
+Reliable at-least-once delivery, replay capability, consumer group scaling, decoupled producers and consumers. Perfect for long-running workflows.
 
-Why gRPC?
-
-Fast binary communication between services.
-
----
-
-Why Kafka?
-
-Reliable asynchronous event processing.
-
----
-
-Why not GraphQL?
-
-The frontend requirements are simple.
-
-The platform is service-oriented rather than client-query-oriented.
+**Why not WebSockets for real-time review status?**
+Implemented as a future improvement using Server-Sent Events from the API Gateway. Not needed for MVP.
 
 ---
 
 # Future Improvements
 
-- Streaming review progress using Server-Sent Events or WebSockets.
-- mTLS for internal gRPC communication.
-- API Gateway request caching.
-- Distributed rate limiting.
-- Public API for third-party integrations.
-
----
-
-# Guiding Principle
-
-Every communication mechanism has a clearly defined purpose.
-
-- REST → User interactions.
-- gRPC → Service-to-service requests.
-- Kafka → Events.
-- GitHub Webhooks → External triggers.
-
-Keeping these responsibilities separate makes the platform easier to scale, test, and evolve.
+- Streaming review progress using Server-Sent Events (SSE)
+- mTLS for internal gRPC communication (replace JWT service accounts)
+- API Gateway request caching for `GET /reviews/:id`
+- Distributed rate limiting using Redis
+- Public API for third-party integrations (`/api/v1/public/`)

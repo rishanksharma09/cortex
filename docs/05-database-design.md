@@ -10,295 +10,331 @@
 
 Define the storage strategy for all platform components.
 
-Different databases are used according to access patterns rather than forcing everything into a single datastore.
+Different databases serve different access patterns. No single datastore is forced to do everything.
 
 ---
 
 # Storage Overview
 
-| Database   | Purpose                   |
-| ---------- | ------------------------- |
-| PostgreSQL | Platform metadata         |
-| Redis      | Cache & temporary state   |
-| Neo4j      | Engineering relationships |
-| Qdrant     | Semantic retrieval        |
+| Database | Owner Service | Purpose |
+|---|---|---|
+| PostgreSQL | Auth, Workflow, AI Review, GitHub Service | Platform business data — source of truth |
+| Redis | Context Service | Context bundle cache, barrier state, rate limits, session cache |
+| Neo4j | Indexing Service (write) / Context Service (read) | Engineering relationships and graph queries |
+| Qdrant | Indexing Service (write) / Context Service (read) | Semantic vector retrieval |
+
+**Rule:** GitHub is the source of truth for all repository state. The platform mirrors, never replaces.
 
 ---
 
 # PostgreSQL
 
-Stores transactional platform data.
+Stores all transactional, relational platform data.
 
 ---
 
-## Organizations
+## organizations
 
-Fields
+| Column | Type | Notes |
+|---|---|---|
+| id | UUID | Primary key |
+| name | VARCHAR | Organization name |
+| github_installation_id | BIGINT | GitHub App installation |
+| created_at | TIMESTAMPTZ | |
 
-* id
-* name
-* githubInstallationId
-* createdAt
-
----
-
-## Users
-
-Fields
-
-* id
-* organizationId
-* githubId
-* email
-* role
+**Indexes:** `github_installation_id`
 
 ---
 
-## Repositories
+## users
 
-Fields
+| Column | Type | Notes |
+|---|---|---|
+| id | UUID | Primary key |
+| organization_id | UUID | FK → organizations |
+| github_id | BIGINT | GitHub user ID |
+| email | VARCHAR | |
+| role | ENUM | ADMIN, MAINTAINER, DEVELOPER, VIEWER |
+| created_at | TIMESTAMPTZ | |
 
-* id
-* organizationId
-* githubRepositoryId
-* defaultBranch
-* indexingStatus
-
----
-
-## Pull Requests
-
-Fields
-
-* id
-* repositoryId
-* githubNumber
-* title
-* author
-* status
+**Indexes:** `organization_id`, `github_id`
 
 ---
 
-## Review Jobs
+## repositories
 
-Fields
+| Column | Type | Notes |
+|---|---|---|
+| id | UUID | Primary key |
+| organization_id | UUID | FK → organizations |
+| github_repository_id | BIGINT | GitHub repo ID |
+| name | VARCHAR | Repo name |
+| default_branch | VARCHAR | e.g., "main" |
+| language | VARCHAR | Primary language |
+| indexing_status | ENUM | PENDING, INDEXING, READY, FAILED |
+| last_indexed_sha | VARCHAR | Last HEAD SHA successfully indexed |
+| last_indexed_at | TIMESTAMPTZ | |
+| created_at | TIMESTAMPTZ | |
 
-* id
-* pullRequestId
-* status
-* startedAt
-* completedAt
-
----
-
-## Agent Executions
-
-Fields
-
-* id
-* reviewJobId
-* agent
-* model
-* latency
-* tokens
-* status
+**Indexes:** `organization_id`, `github_repository_id`, `indexing_status`
 
 ---
 
-## Findings
+## pull_requests
 
-Fields
+| Column | Type | Notes |
+|---|---|---|
+| id | UUID | Primary key |
+| repository_id | UUID | FK → repositories |
+| github_number | INTEGER | PR number on GitHub |
+| title | VARCHAR | |
+| author | VARCHAR | GitHub username |
+| base_branch | VARCHAR | |
+| head_branch | VARCHAR | |
+| head_sha | VARCHAR | Latest commit SHA |
+| status | ENUM | OPEN, CLOSED, MERGED |
+| opened_at | TIMESTAMPTZ | |
+| closed_at | TIMESTAMPTZ | |
 
-* id
-* reviewJobId
-* severity
-* confidence
-* recommendation
-* evidence
-* agent
+**Indexes:** `repository_id`, `github_number`, `status`
 
 ---
 
-## Feedback
+## review_jobs
 
-Fields
+| Column | Type | Notes |
+|---|---|---|
+| id | UUID | Primary key |
+| pull_request_id | UUID | FK → pull_requests |
+| status | ENUM | CREATED, RUNNING, COMPLETED, FAILED |
+| risk_score | INTEGER | 0–100 (null until completed) |
+| summary | TEXT | Final review summary |
+| agents_run | JSONB | List of agents that ran |
+| started_at | TIMESTAMPTZ | |
+| completed_at | TIMESTAMPTZ | |
+| created_at | TIMESTAMPTZ | |
 
-* id
-* findingId
-* action
+**Indexes:** `pull_request_id`, `status`, `created_at`
 
-Actions
+---
 
-* Accepted
-* Rejected
-* Modified
-* Ignored
+## agent_executions
+
+| Column | Type | Notes |
+|---|---|---|
+| id | UUID | Primary key |
+| review_job_id | UUID | FK → review_jobs |
+| agent_type | ENUM | SECURITY, ARCHITECTURE, TESTING, CONSENSUS |
+| model | VARCHAR | e.g., "gemini-2.0-flash" |
+| provider | VARCHAR | e.g., "google" |
+| tokens_input | INTEGER | |
+| tokens_output | INTEGER | |
+| latency_ms | INTEGER | |
+| status | ENUM | SUCCESS, FAILED, SKIPPED |
+| created_at | TIMESTAMPTZ | |
+
+**Indexes:** `review_job_id`
+
+---
+
+## findings
+
+| Column | Type | Notes |
+|---|---|---|
+| id | UUID | Primary key |
+| review_job_id | UUID | FK → review_jobs |
+| agent_type | ENUM | SECURITY, ARCHITECTURE, TESTING |
+| severity | ENUM | CRITICAL, HIGH, MEDIUM, LOW, INFO |
+| confidence | FLOAT | 0.0 – 1.0 |
+| file | VARCHAR | Relative file path |
+| line | INTEGER | Line number (nullable) |
+| recommendation | TEXT | |
+| evidence | JSONB | Array of evidence objects |
+| created_at | TIMESTAMPTZ | |
+
+**Indexes:** `review_job_id`, `severity`, `agent_type`
+
+---
+
+## feedback
+
+| Column | Type | Notes |
+|---|---|---|
+| id | UUID | Primary key |
+| finding_id | UUID | FK → findings |
+| user_id | UUID | FK → users |
+| action | ENUM | ACCEPTED, REJECTED, MODIFIED, IGNORED |
+| comment | TEXT | Optional developer note |
+| created_at | TIMESTAMPTZ | |
+
+**Indexes:** `finding_id`, `user_id`
 
 ---
 
 # Redis
 
-Used only for temporary information.
+Used only for temporary, short-lived data. **Never the source of truth.**
 
-Examples
-
-* Cached Review Context
-* Cached GitHub API responses
-* Session data
-* Rate limits
-* Active workflows
-
-Redis should never be considered the source of truth.
+| Key Pattern | Owner | TTL | Purpose |
+|---|---|---|---|
+| `bundle:{reviewJobId}:context` | Context Service | 30 min | Phase 1 result (context) |
+| `bundle:{reviewJobId}:memory` | Context Service | 30 min | Phase 2 result (memory) |
+| `bundle:{reviewJobId}:full` | Context Service | 30 min | Assembled ContextBundle |
+| `tools:{reviewJobId}` | Tool Service | 30 min | ToolResults |
+| `event:seen:{eventId}` | All services | 24 hrs | Idempotency deduplication key |
+| `rate:{orgId}:{endpoint}` | API Gateway | 1 min | Rate limiting counter |
+| `session:{userId}` | Auth Service | 8 hrs | Session data |
 
 ---
 
 # Neo4j
 
-Stores engineering relationships.
-
-Examples
-
-Repository
-
-↓
-
-contains
-
-↓
-
-Service
-
-↓
-
-calls
-
-↓
-
-Service
+Stores engineering relationships. Written exclusively by Indexing Service. Read by Context Service.
 
 ---
 
-Service
+## Node Types
 
-↓
-
-publishes
-
-↓
-
-Event
-
-↓
-
-consumed_by
-
-↓
-
-Service
+| Node | Properties |
+|---|---|
+| `Repository` | repositoryId, name, language |
+| `Service` | serviceId, name, repositoryId |
+| `File` | path, language, repositoryId |
+| `Class` | name, filePath |
+| `Function` | name, filePath, line |
+| `API` | path, method, serviceId |
+| `Event` | name, topic |
+| `Developer` | githubUsername |
+| `ADR` | title, decision, status |
+| `Incident` | title, severity, rootCause |
 
 ---
 
-Developer
+## Relationship Types
 
-↓
-
-owns
-
-↓
-
-Repository
-
----
-
-Incident
-
-↓
-
-affected
-
-↓
-
-Service
+| Relationship | From | To |
+|---|---|---|
+| `CONTAINS` | Repository | Service |
+| `CONTAINS` | Service | File |
+| `CONTAINS` | File | Class |
+| `CONTAINS` | Class | Function |
+| `CALLS` | Service | Service |
+| `CALLS` | Function | Function |
+| `EXPOSES` | Service | API |
+| `PUBLISHES` | Service | Event |
+| `CONSUMES` | Service | Event |
+| `OWNS` | Developer | Service |
+| `AFFECTED` | Incident | Service |
+| `RELATED_TO` | ADR | Service |
+| `IMPORTS` | File | File |
 
 ---
 
-ADR
+## Node Properties for Freshness
 
-↓
+Every node and edge includes:
 
-related_to
+| Property | Type | Purpose |
+|---|---|---|
+| `lastVerifiedAt` | datetime | When this node was last confirmed current |
+| `lastIndexedSha` | string | The Git SHA when this node was built |
 
-↓
+Context Service filters stale nodes (> 30 days old) from graph queries.
 
-Service
+---
+
+## Key Cypher Queries
+
+**Find services affected by changed files:**
+```cypher
+MATCH (f:File)-[:CONTAINS]->(fn:Function)
+WHERE f.path IN $changedFiles
+  AND f.repositoryId = $repositoryId
+MATCH (s:Service)-[:CONTAINS]->(f)
+RETURN DISTINCT s
+```
+
+**Find services that call the affected service:**
+```cypher
+MATCH (caller:Service)-[:CALLS]->(affected:Service {serviceId: $serviceId})
+RETURN caller
+```
+
+**Find ADRs related to affected services:**
+```cypher
+MATCH (adr:ADR)-[:RELATED_TO]->(s:Service)
+WHERE s.serviceId IN $affectedServiceIds
+RETURN adr
+```
 
 ---
 
 # Qdrant
 
-Stores embeddings for
-
-* README
-* ADRs
-* Documentation
-* Coding Standards
-* API Docs
-* Past merged PR summaries
-* Incident summaries
-
-Metadata includes
-
-* repositoryId
-* documentType
-* source
-* version
+Stores vector embeddings for semantic search. Written by Indexing Service. Read by Context Service.
 
 ---
 
-# Indexing Strategy
+## Collections
 
-PostgreSQL
-
-Index
-
-* repositoryId
-* reviewJobId
-* pullRequestId
+| Collection | Content | Embedding Model |
+|---|---|---|
+| `repository_documents` | READMEs, ADRs, wikis, coding standards, API docs | text-embedding-004 (Google) |
+| `pull_request_summaries` | Summaries of merged PRs | text-embedding-004 |
+| `incident_summaries` | Historical incident reports | text-embedding-004 |
 
 ---
 
-Neo4j
+## Payload Fields (Metadata per Vector)
 
-Index
-
-* Service
-* File
-* Repository
-
----
-
-Qdrant
-
-Filter by
-
-* repository
-* document type
-* version
+```json
+{
+  "repositoryId": "uuid",
+  "documentType": "ADR | README | CODING_STANDARD | PR_SUMMARY | INCIDENT",
+  "source": "docs/adr/001-use-kafka.md",
+  "title": "Use Kafka for async communication",
+  "version": 1,
+  "createdAt": "ISO8601",
+  "lastIndexedSha": "abc123"
+}
+```
 
 ---
 
-Redis
+## Key Queries
 
-TTL
+**Find similar past PRs:**
+```python
+qdrant.search(
+    collection_name="pull_request_summaries",
+    query_vector=embed(pr_title + pr_description),
+    query_filter=Filter(must=[FieldCondition(key="repositoryId", match=MatchValue(value=repo_id))]),
+    limit=5
+)
+```
 
-5–30 minutes depending on cache type.
+**Find relevant ADRs:**
+```python
+qdrant.search(
+    collection_name="repository_documents",
+    query_vector=embed(git_diff_summary),
+    query_filter=Filter(must=[
+        FieldCondition(key="repositoryId", match=MatchValue(value=repo_id)),
+        FieldCondition(key="documentType", match=MatchValue(value="ADR"))
+    ]),
+    limit=3
+)
+```
 
 ---
 
 # Design Principles
 
-* PostgreSQL stores business data.
-* Neo4j stores relationships.
-* Qdrant stores semantic knowledge.
-* Redis stores temporary data.
-* GitHub remains the source of truth for repository state.
+1. PostgreSQL stores all business-critical, transactional data.
+2. Neo4j stores structural relationships that are hard to query relationally.
+3. Qdrant stores semantic knowledge for similarity search.
+4. Redis stores only ephemeral, temporary data with TTLs.
+5. GitHub is the source of truth for all repository state.
+6. Only the Indexing Service writes to Neo4j and Qdrant.
+7. Context Service reads from Neo4j and Qdrant — never writes.
+8. All Neo4j nodes carry freshness timestamps for staleness filtering.
