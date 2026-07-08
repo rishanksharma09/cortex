@@ -26,7 +26,15 @@ dev:
 
 # Start only infrastructure (use when developing a single service locally)
 infra:
-	docker compose -f infra/docker-compose.infra.yml up
+	docker compose -f infra/docker-compose.infra.yml up -d
+
+# Stop infrastructure
+infra-down:
+	docker compose -f infra/docker-compose.infra.yml down
+
+# Stop infrastructure and wipe all data (fresh start)
+infra-clean:
+	docker compose -f infra/docker-compose.infra.yml down -v
 
 # Initialize all infrastructure resources after first boot
 init:

@@ -1,0 +1,70 @@
+# =============================================================================
+# Prometheus Configuration
+# Scrapes /metrics from every Cortex service
+# =============================================================================
+
+global:
+  scrape_interval: 15s        # How often to scrape metrics
+  evaluation_interval: 15s    # How often to evaluate alerting rules
+  scrape_timeout: 10s
+
+# =============================================================================
+# Scrape configs — one job per service
+# Each service exposes GET /metrics (Prometheus format)
+# =============================================================================
+scrape_configs:
+
+  # Prometheus itself
+  - job_name: "prometheus"
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # Platform Layer
+  - job_name: "api-gateway"
+    static_configs:
+      - targets: ["host.docker.internal:8000"]  # Running on host during dev
+    metrics_path: /metrics
+
+  - job_name: "auth-service"
+    static_configs:
+      - targets: ["host.docker.internal:8001"]
+    metrics_path: /metrics
+
+  - job_name: "github-service"
+    static_configs:
+      - targets: ["host.docker.internal:8002"]
+    metrics_path: /metrics
+
+  - job_name: "workflow-service"
+    static_configs:
+      - targets: ["host.docker.internal:8003"]
+    metrics_path: /metrics
+
+  # Knowledge Layer
+  - job_name: "indexing-service"
+    static_configs:
+      - targets: ["host.docker.internal:8004"]
+    metrics_path: /metrics
+
+  - job_name: "context-service"
+    static_configs:
+      - targets: ["host.docker.internal:8005"]
+    metrics_path: /metrics
+
+  # Execution Layer
+  - job_name: "tool-service"
+    static_configs:
+      - targets: ["host.docker.internal:8006"]
+    metrics_path: /metrics
+
+  # Intelligence Layer
+  - job_name: "ai-review-service"
+    static_configs:
+      - targets: ["host.docker.internal:8007"]
+    metrics_path: /metrics
+
+  # Notification
+  - job_name: "notification-service"
+    static_configs:
+      - targets: ["host.docker.internal:8008"]
+    metrics_path: /metrics

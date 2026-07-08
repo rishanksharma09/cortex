@@ -1,0 +1,202 @@
+# =============================================================================
+# Cortex — Infrastructure Docker Compose
+# =============================================================================
+# Starts local infrastructure only.
+# PostgreSQL, Neo4j, and Qdrant are HOSTED (Neon / AuraDB / Qdrant Cloud).
+# This file starts only services that run locally.
+#
+# Usage:
+#   docker compose -f infra/docker-compose.infra.yml up -d
+#   docker compose -f infra/docker-compose.infra.yml down
+#   docker compose -f infra/docker-compose.infra.yml down -v   (wipe data)
+# =============================================================================
+
+name: cortex-infra
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # Redis — Cache, session store, context bundle barrier state
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7.2-alpine
+    container_name: cortex-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - cortex
+
+  # ---------------------------------------------------------------------------
+  # Kafka (KRaft mode — no Zookeeper required)
+  # Handles all async event communication between services
+  # ---------------------------------------------------------------------------
+  kafka:
+    image: apache/kafka:3.7.0
+    container_name: cortex-kafka
+    restart: unless-stopped
+    ports:
+      - "9092:9092"     # For services running inside Docker
+      - "9094:9094"     # For services running on your host machine (local dev)
+    environment:
+      # KRaft mode — no Zookeeper
+      KAFKA_NODE_ID: 0
+      KAFKA_PROCESS_ROLES: controller,broker
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 0@kafka:9093
+
+      # Listeners
+      # PLAINTEXT  → used by other Docker containers
+      # EXTERNAL   → used by services running on your host (localhost:9094)
+      # CONTROLLER → internal KRaft controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,EXTERNAL://:9094,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+
+      # Topic defaults
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_LOG_RETENTION_HOURS: 168
+
+      # Required for KRaft single-node
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    networks:
+      - cortex
+
+  # ---------------------------------------------------------------------------
+  # Kafka UI — Visual browser for Kafka topics, messages, consumer groups
+  # Access at: http://localhost:8080
+  # ---------------------------------------------------------------------------
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: cortex-kafka-ui
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    environment:
+      - KAFKA_CLUSTERS_0_NAME=cortex-local
+      - KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS=kafka:9092
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - cortex
+
+  # ---------------------------------------------------------------------------
+  # Jaeger — Distributed tracing (view end-to-end PR review traces)
+  # UI at: http://localhost:16686
+  # OTLP gRPC endpoint: localhost:4317 (used by OpenTelemetry SDK)
+  # ---------------------------------------------------------------------------
+  jaeger:
+    image: jaegertracing/all-in-one:1.57
+    container_name: cortex-jaeger
+    restart: unless-stopped
+    ports:
+      - "16686:16686"   # Jaeger UI
+      - "4317:4317"     # OTLP gRPC (OpenTelemetry traces go here)
+      - "4318:4318"     # OTLP HTTP (alternative)
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:16686"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - cortex
+
+  # ---------------------------------------------------------------------------
+  # Prometheus — Metrics collection (scrapes /metrics from each service)
+  # UI at: http://localhost:9090
+  # ---------------------------------------------------------------------------
+  prometheus:
+    image: prom/prometheus:v2.51.0
+    container_name: cortex-prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=15d"
+      - "--web.enable-lifecycle"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - cortex
+
+  # ---------------------------------------------------------------------------
+  # Grafana — Dashboards for review latency, LLM cost, Kafka lag
+  # UI at: http://localhost:3001
+  # Default login: admin / cortex
+  # ---------------------------------------------------------------------------
+  grafana:
+    image: grafana/grafana:10.4.0
+    container_name: cortex-grafana
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=cortex
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+    depends_on:
+      - prometheus
+      - jaeger
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - cortex
+
+# =============================================================================
+# Volumes — persistent data across restarts
+# =============================================================================
+volumes:
+  redis_data:
+    driver: local
+  kafka_data:
+    driver: local
+  prometheus_data:
+    driver: local
+  grafana_data:
+    driver: local
+
+# =============================================================================
+# Network — all services talk on this network
+# =============================================================================
+networks:
+  cortex:
+    driver: bridge
+    name: cortex-network
