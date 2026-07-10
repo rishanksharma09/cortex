@@ -3,8 +3,12 @@ import { config } from "./config";
 import logger from "./utils/logger";
 import prisma from "./db/client";
 import { startJobs } from "./utils/jobs";
+import { startGrpcServer } from "./grpc/server";
+import * as grpc from "@grpc/grpc-js";
 
 let server: any;
+let grpcServer: grpc.Server;
+
 
 async function bootstrap() {
   try {
@@ -15,6 +19,7 @@ async function bootstrap() {
       logger.info(`HTTP Server listening on port ${config.PORT} in [${config.NODE_ENV}] mode`);
     });
 
+    grpcServer = startGrpcServer();
     startJobs();
 
   } catch (error) {
@@ -26,11 +31,15 @@ async function bootstrap() {
 
 const shutdown = async (signal: string) => {
   logger.info(`Received ${signal}. Starting graceful shutdown...`);
-  
+
+  if(grpcServer) {
+    grpcServer.forceShutdown();
+    logger.info("gRPC server closed");
+  }
   if (server) {
     server.close(async () => {
       logger.info("HTTP Server closed");
-      
+
       try {
         await prisma.$disconnect();
         logger.info("Database connection closed");

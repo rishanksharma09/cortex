@@ -22,7 +22,7 @@ export const authService = {
     }
 
     try {
-      
+
       const tokens = await githubProvider.validateAuthorizationCode(code);
       const gitHubAccessToken = tokens.accessToken();
 
@@ -48,7 +48,7 @@ export const authService = {
       throw new UnauthorizedError("Session expired or invalid", "SESSION_EXPIRED");
     }
 
-    
+
     let decoded: RefreshTokenPayload;
     try {
       decoded = verifyToken<RefreshTokenPayload>(rawRefreshToken);
@@ -61,14 +61,14 @@ export const authService = {
       throw new UnauthorizedError("User not found", "USER_NOT_FOUND");
     }
 
-    
+
     await userRepository.revokeRefreshToken(incomingHash);
 
 
     return authService.issueSessionTokens(user.id, user.organizationId, user.githubLogin);
   },
 
-  
+
   logout: async (rawRefreshToken: string): Promise<void> => {
     const incomingHash = hashToken(rawRefreshToken);
     await userRepository.revokeRefreshToken(incomingHash);

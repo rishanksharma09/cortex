@@ -14,14 +14,14 @@ export interface RefreshTokenPayload {
 }
 
 export const signAccessToken = (payload: AccessTokenPayload): string => {
-  return jwt.sign({...payload}, config.JWT_PRIVATE_KEY, {
+  return jwt.sign({ ...payload }, config.JWT_PRIVATE_KEY, {
     algorithm: "RS256",
     expiresIn: config.ACCESS_TOKEN_EXPIRY as jwt.SignOptions["expiresIn"],
   });
 };
 
 export const signRefreshToken = (payload: RefreshTokenPayload): string => {
-  return jwt.sign({...payload}, config.JWT_PRIVATE_KEY, {
+  return jwt.sign({ ...payload }, config.JWT_PRIVATE_KEY, {
     algorithm: "RS256",
     expiresIn: config.REFRESH_TOKEN_EXPIRY as jwt.SignOptions["expiresIn"],
   });
