@@ -1,0 +1,27 @@
+import dotenv from 'dotenv';
+import { z } from 'zod';
+
+dotenv.config();
+
+const envSchema = z.object({
+  PORT: z.string().default('8000').transform((val) => parseInt(val, 10)),
+  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  REDIS_URL: z.string().url().default('redis://localhost:6379'),
+  AUTH_SERVICE_GRPC_URL: z.string().default('localhost:50051'),
+  WORKFLOW_SERVICE_GRPC_URL: z.string().default('localhost:50052'),
+});
+
+const parsedEnv = envSchema.safeParse(process.env);
+
+if (!parsedEnv.success) {
+  console.error('Invalid environment variables:', parsedEnv.error.format());
+  process.exit(1);
+}
+
+export const config = {
+  port: parsedEnv.data.PORT,
+  env: parsedEnv.data.NODE_ENV,
+  redisUrl: parsedEnv.data.REDIS_URL,
+  authServiceGrpcUrl: parsedEnv.data.AUTH_SERVICE_GRPC_URL,
+  workflowServiceGrpcUrl: parsedEnv.data.WORKFLOW_SERVICE_GRPC_URL,
+};
