@@ -15,7 +15,15 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 
-app.use(pinoHttp({ logger }));
+app.use(pinoHttp({ 
+  logger,
+  serializers: {
+    req: (req) => ({ method: req.method, url: req.url }),
+    res: (res) => ({ status: res.statusCode }),
+  },
+  customSuccessMessage: (req, res) => `${req.method} ${req.url} ${res.statusCode}`,
+  customErrorMessage: (req, res) => `${req.method} ${req.url} ${res.statusCode}`,
+}));
 
 
 app.use('/api/v1', v1Routes);
