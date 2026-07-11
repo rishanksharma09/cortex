@@ -5,11 +5,15 @@ import pinoHttp from 'pino-http';
 import { logger } from './utils/logger';
 import v1Routes from './routes/v1';
 import { errorHandler } from './middleware/errorHandler';
+import { globalRateLimiter } from './middleware/rateLimiter';
 
 const app = express();
 
 app.use(helmet());
 app.use(cors());
+
+
+app.use(globalRateLimiter);
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
