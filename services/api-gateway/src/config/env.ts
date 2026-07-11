@@ -8,6 +8,7 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   REDIS_URL: z.string().url().default('redis://localhost:6379'),
   AUTH_SERVICE_GRPC_URL: z.string().default('localhost:50051'),
+  AUTH_SERVICE_HTTP_URL: z.string().url().default('http://localhost:3000'),
   WORKFLOW_SERVICE_GRPC_URL: z.string().default('localhost:50052'),
 });
 
@@ -23,5 +24,6 @@ export const config = {
   env: parsedEnv.data.NODE_ENV,
   redisUrl: parsedEnv.data.REDIS_URL,
   authServiceGrpcUrl: parsedEnv.data.AUTH_SERVICE_GRPC_URL,
+  authServiceHttpUrl: parsedEnv.data.AUTH_SERVICE_HTTP_URL,
   workflowServiceGrpcUrl: parsedEnv.data.WORKFLOW_SERVICE_GRPC_URL,
 };
