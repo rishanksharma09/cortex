@@ -33,9 +33,9 @@ COPY --from=builder /app/dist ./dist
 
 # Set env to production
 ENV NODE_ENV=production
-ENV PORT=3001
-ENV GRPC_PORT=50051
+ENV PORT=8001
+ENV GRPC_PORT=9001
 
-EXPOSE 3001 50051
+EXPOSE 8001 9001
 
 CMD ["node", "dist/server.js"]

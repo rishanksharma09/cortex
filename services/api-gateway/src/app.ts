@@ -6,6 +6,7 @@ import { logger } from './utils/logger';
 import v1Routes from './routes/v1';
 import { errorHandler } from './middleware/errorHandler';
 import { globalRateLimiter } from './middleware/rateLimiter';
+import { tracingMiddleware } from './middleware/tracing';
 
 const app = express();
 
@@ -14,6 +15,7 @@ app.use(cors());
 
 
 app.use(globalRateLimiter);
+app.use(tracingMiddleware);
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));

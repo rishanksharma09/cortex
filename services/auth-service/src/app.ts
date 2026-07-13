@@ -8,10 +8,13 @@ import { errorHandler } from "./middleware/errorHandler";
 import { config } from "./config";
 import logger from "./utils/logger";
 
+import { tracingMiddleware } from "./middleware/tracing";
+
 const app = express();
 
 
 app.use(helmet());
+app.use(tracingMiddleware);
 
 app.use(
   cors({

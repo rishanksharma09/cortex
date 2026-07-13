@@ -5,8 +5,8 @@ dotenv.config();
 
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
-  PORT: z.coerce.number().default(3001),
-  GRPC_PORT: z.coerce.number().default(50051),
+  PORT: z.coerce.number().default(8001),
+  GRPC_PORT: z.coerce.number().default(9001),
   
   DATABASE_URL: z.string().url("DATABASE_URL must be a valid connection string URL"),
   
@@ -23,6 +23,9 @@ const envSchema = z.object({
   FRONTEND_URL: z.string().url("FRONTEND_URL must be a valid URL"),
     
   LOG_LEVEL: z.enum(["trace", "debug", "info", "warn", "error", "fatal"]).default("info"),
+
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.string().default('http://localhost:4317'),
+  OTEL_SERVICE_NAME: z.string().default('auth-service'),
 });
 
 const parsed = envSchema.safeParse(process.env);
