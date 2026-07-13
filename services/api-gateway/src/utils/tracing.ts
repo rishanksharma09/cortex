@@ -3,8 +3,8 @@ import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentation
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-grpc';
 import { Resource } from '@opentelemetry/resources';
 import { SemanticResourceAttributes } from '@opentelemetry/semantic-conventions';
-import { config } from './config/env';
-import { logger } from './utils/logger';
+import { config } from '../config/env';
+import { logger } from './logger';
 
 const traceExporter = new OTLPTraceExporter({
   url: config.otelExporterOtlpEndpoint,

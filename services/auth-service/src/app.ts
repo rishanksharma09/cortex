@@ -9,12 +9,15 @@ import { config } from "./config";
 import logger from "./utils/logger";
 
 import { tracingMiddleware } from "./middleware/tracing";
+import { metricsMiddleware } from "./middleware/metrics";
+import { metricsRegistry } from "./utils/metrics";
 
 const app = express();
 
 
 app.use(helmet());
 app.use(tracingMiddleware);
+app.use(metricsMiddleware);
 
 app.use(
   cors({
@@ -42,6 +45,15 @@ app.use(
 
 app.get("/health", (req, res) => {
   res.json({ status: "ok", timestamp: new Date().toISOString() });
+});
+
+app.get('/metrics', async (req, res) => {
+  try {
+    res.set('Content-Type', metricsRegistry.contentType);
+    res.end(await metricsRegistry.metrics());
+  } catch (err) {
+    res.status(500).end(err);
+  }
 });
 app.use("/auth", authRoutes);
 app.use(errorHandler);

@@ -7,6 +7,8 @@ import v1Routes from './routes/v1';
 import { errorHandler } from './middleware/errorHandler';
 import { globalRateLimiter } from './middleware/rateLimiter';
 import { tracingMiddleware } from './middleware/tracing';
+import { metricsMiddleware } from './middleware/metrics';
+import { metricsRegistry } from './utils/metrics';
 
 const app = express();
 
@@ -16,6 +18,7 @@ app.use(cors());
 
 app.use(globalRateLimiter);
 app.use(tracingMiddleware);
+app.use(metricsMiddleware);
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -33,6 +36,15 @@ app.use(pinoHttp({
 
 
 app.use('/api/v1', v1Routes);
+
+app.get('/metrics', async (req, res) => {
+  try {
+    res.set('Content-Type', metricsRegistry.contentType);
+    res.end(await metricsRegistry.metrics());
+  } catch (err) {
+    res.status(500).end(err);
+  }
+});
 
 app.use(errorHandler);
 
