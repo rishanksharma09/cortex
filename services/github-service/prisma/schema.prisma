@@ -1,13 +1,32 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
-generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
-}
-
 datasource db {
   provider = "postgresql"
+}
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["tracing"]
+}
+
+enum PRStatus {
+  OPEN
+  CLOSED
+  MERGED
+}
+
+model PullRequest {
+  id                String   @id @default(uuid())
+  pr_number         Int      
+  repo_id           BigInt   
+  repo_full_name    String   
+  installation_id   BigInt   
+  author            String
+  title             String
+  base_branch       String
+  head_branch       String
+  status            PRStatus @default(OPEN)
+  latest_commit_sha String?
+  created_at        DateTime @default(now())
+  updated_at        DateTime @updatedAt
+
+  @@unique([repo_id, pr_number])
 }

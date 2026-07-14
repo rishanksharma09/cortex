@@ -4,8 +4,8 @@ import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-grpc';
 import { Resource } from '@opentelemetry/resources';
 import { SemanticResourceAttributes } from '@opentelemetry/semantic-conventions';
 import { PrismaInstrumentation } from '@prisma/instrumentation';
-import { config } from './config';
-import logger from './utils/logger';
+import { config } from '../config';
+import logger from './logger';
 
 const traceExporter = new OTLPTraceExporter({
   url: config.OTEL_EXPORTER_OTLP_ENDPOINT,
