@@ -1,37 +1,37 @@
 import { Kafka, type Producer, type Consumer } from 'kafkajs';
 import { env } from '../../config/env.js';
 import logger from '../../utils/logger.js';
+import { KafkaConnectionError } from '../../core/errors/index.js';
 
 export const kafka = new Kafka({
-  clientId: 'github-service',
-  brokers: [env.KAFKA_BROKER_URL], 
+    clientId: 'github-service',
+    brokers: [env.KAFKA_BROKER_URL],
 });
 
 
 export const producer: Producer = kafka.producer();
 
 
-export const consumer: Consumer = kafka.consumer({ 
-  groupId: env.KAFKA_GROUP_ID 
+export const consumer: Consumer = kafka.consumer({
+    groupId: env.KAFKA_GROUP_ID
 });
 
 
 export async function connectKafka() {
-  try {
-    await producer.connect();
-    logger.info(' Kafka Producer connected successfully');
-    
-    await consumer.connect();
-    logger.info(' Kafka Consumer connected successfully');
-  } catch (error) {
-    logger.error({ err: error }, ' Failed to connect to Kafka');
-    process.exit(1); 
-  }
+    try {
+        await producer.connect();
+        logger.info(' Kafka Producer connected successfully');
+
+        await consumer.connect();
+        logger.info(' Kafka Consumer connected successfully');
+    } catch (error) {
+        throw new KafkaConnectionError("Failed to connect to Kafka Broker", error);
+    }
 }
 
 
 export async function disconnectKafka() {
-  await producer.disconnect();
-  await consumer.disconnect();
-  logger.info('Kafka disconnected cleanly');
+    await producer.disconnect();
+    await consumer.disconnect();
+    logger.info('Kafka disconnected cleanly');
 }
