@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { env } from '../../config/env.js';
 import { WebhookSignatureError, InvalidPayloadError } from '../../core/errors/index.js';
 import { WebhooksService } from './webhooks.service.js';
+import { InstallationsService } from '../installations/installations.service.js';
 
 export class WebhooksController {
   
@@ -44,6 +45,10 @@ export class WebhooksController {
 
       if (eventName === 'pull_request' && payload.action) {
         await WebhooksService.handlePullRequestEvent(payload.action, payload);
+      } else if (eventName === 'installation') {
+        await InstallationsService.handleInstallationEvent(payload);
+      } else if (eventName === 'installation_repositories') {
+        await InstallationsService.handleInstallationRepositoriesEvent(payload);
       }
 
       res.status(200).send({ success: true });

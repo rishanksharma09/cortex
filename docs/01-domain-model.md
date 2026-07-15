@@ -80,7 +80,7 @@ Represents a connected GitHub repository.
 - Contains Code Entities (in Neo4j)
 - Contains Knowledge Documents (in Qdrant)
 
-**Owned by:** Workflow Service (status), Indexing Service (indexing metadata)
+**Owned by:** Workflow Service (maintains local cache for routing), Indexing Service (maintains internal metadata)
 
 ---
 

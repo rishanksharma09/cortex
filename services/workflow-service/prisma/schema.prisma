@@ -1,0 +1,56 @@
+datasource db {
+  provider = "postgresql"
+}
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["tracing"]
+}
+
+enum JobStatus {
+  CREATED
+  GATHERING_CONTEXT_COMPLETE
+  TOOLS_COMPLETE
+  COMPLETED
+  FAILED
+}
+
+enum IndexingStatus {
+  PENDING
+  INDEXING
+  COMPLETED
+  FAILED
+}
+
+model Repository {
+  id               BigInt         @id
+  fullName         String
+  installationId   BigInt
+  indexingStatus   IndexingStatus @default(PENDING)
+  
+  reviewJobs       ReviewJob[]
+
+  @@index([installationId])
+  @@index([indexingStatus])
+  @@map("repositories")
+}
+
+model ReviewJob {
+  id              String    @id @default(uuid())
+  prNumber        Int
+  commitSha       String
+  repoId          BigInt
+  installationId  BigInt
+  status          JobStatus @default(CREATED)
+  failReason      String?   
+  startedAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  repository      Repository @relation(fields: [repoId], references: [id])
+
+  @@unique([repoId, prNumber])
+  @@index([repoId])
+  @@index([installationId])
+  @@index([status])
+  @@map("review_jobs")
+}

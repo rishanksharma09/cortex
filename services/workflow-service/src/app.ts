@@ -1,0 +1,25 @@
+import express from 'express';
+import helmet from 'helmet';
+import cors from 'cors';
+import { pinoHttp } from 'pino-http';
+import logger from './utils/logger.js';
+import { errorHandler } from './middleware/errorHandler.js';
+
+const app = express();
+
+app.use(helmet());
+app.use(cors());
+app.use(express.json());
+app.use(pinoHttp({ logger }) as any);
+
+app.get('/health', (req, res) => {
+  res.status(200).send({ status: 'OK', service: 'workflow-service' });
+});
+
+// We will mount routes here later
+// app.use('/jobs', jobsRouter);
+
+// Global Error Handler must be the last middleware
+app.use(errorHandler);
+
+export { app };

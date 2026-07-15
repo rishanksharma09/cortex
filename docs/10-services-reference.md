@@ -153,7 +153,7 @@ The state machine of the platform. Tracks the lifecycle of every Review Job from
 - It does not call GitHub
 
 ### Owns
-- PostgreSQL tables: `review_jobs`, `repositories` (indexing status only)
+- PostgreSQL tables: `review_jobs`, `repositories` (local cache for quick routing and frontend queries)
 
 ### Communicates With
 | Target | Protocol | Why |
@@ -201,7 +201,7 @@ Builds and maintains the platform's engineering knowledge base. Runs asynchronou
 ### Owns
 - Neo4j (all nodes and relationships) — exclusive writer
 - Qdrant (all vector collections) — exclusive writer
-- PostgreSQL columns: `repositories.last_indexed_sha`, `repositories.indexing_status`, `repositories.last_indexed_at`
+- PostgreSQL tables: `repositories` (internal tracking for graph/vector indexing progress)
 
 ### Communicates With
 | Target | Protocol | Why |
@@ -488,11 +488,12 @@ These are not services — they are shared code libraries used across services.
 
 | Database | Exclusive Writer | Readers |
 |---|---|---|
-| PostgreSQL: `organizations`, `users` | Auth Service | API Gateway (via gRPC) |
-| PostgreSQL: `repositories` | Workflow Service, Indexing Service | Context Service (read), API Gateway |
-| PostgreSQL: `pull_requests` | GitHub Service | Workflow Service |
-| PostgreSQL: `review_jobs` | Workflow Service | API Gateway |
-| PostgreSQL: `agent_executions`, `findings`, `feedback` | AI Review Service | API Gateway |
+| Auth DB: `organizations`, `users` | Auth Service | API Gateway (via gRPC) |
+| Workflow DB: `repositories` | Workflow Service | API Gateway |
+| Indexing DB: `repositories` | Indexing Service | Context Service (read) |
+| GitHub DB: `pull_requests` | GitHub Service | Workflow Service |
+| Workflow DB: `review_jobs` | Workflow Service | API Gateway |
+| AI DB: `agent_executions`, `findings`, `feedback` | AI Review Service | API Gateway |
 | Redis (bundles) | Context Service | Tool Service, AI Review Service |
 | Redis (tools) | Tool Service | AI Review Service |
 | Neo4j | Indexing Service | Context Service |

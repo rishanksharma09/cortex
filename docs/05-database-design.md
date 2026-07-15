@@ -18,7 +18,11 @@ Different databases serve different access patterns. No single datastore is forc
 
 | Database | Owner Service | Purpose |
 |---|---|---|
-| PostgreSQL | Auth, Workflow, AI Review, GitHub Service | Platform business data — source of truth |
+| PostgreSQL (Auth DB) | Auth Service | Users, Organizations |
+| PostgreSQL (GitHub DB) | GitHub Service | Pull Requests, Issues |
+| PostgreSQL (Workflow DB) | Workflow Service | Review Jobs, Local Repositories Cache |
+| PostgreSQL (Indexing DB) | Indexing Service | Indexing metadata, Local Repositories State |
+| PostgreSQL (AI DB) | AI Review Service | Agent Executions, Findings, Feedback |
 | Redis | Context Service | Context bundle cache, barrier state, rate limits, session cache |
 | Neo4j | Indexing Service (write) / Context Service (read) | Engineering relationships and graph queries |
 | Qdrant | Indexing Service (write) / Context Service (read) | Semantic vector retrieval |
@@ -61,22 +65,34 @@ Stores all transactional, relational platform data.
 
 ---
 
-## repositories
+## repositories (Workflow Service DB)
+
+Stores a local cache of repositories to quickly answer frontend queries and route jobs.
 
 | Column | Type | Notes |
 |---|---|---|
-| id | UUID | Primary key |
-| organization_id | UUID | FK → organizations |
-| github_repository_id | BIGINT | GitHub repo ID |
-| name | VARCHAR | Repo name |
-| default_branch | VARCHAR | e.g., "main" |
-| language | VARCHAR | Primary language |
-| indexing_status | ENUM | PENDING, INDEXING, READY, FAILED |
+| id | BIGINT | Primary key (GitHub repo ID) |
+| full_name | VARCHAR | Repo name |
+| installation_id | BIGINT | GitHub App Installation ID |
+| indexing_status | ENUM | PENDING, COMPLETED, FAILED |
+
+**Indexes:** `installation_id`, `indexing_status`
+
+---
+
+## repositories (Indexing Service DB)
+
+Stores heavy technical metadata regarding the actual graph and vector indexing process.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | BIGINT | Primary key (GitHub repo ID) |
 | last_indexed_sha | VARCHAR | Last HEAD SHA successfully indexed |
+| indexing_status | ENUM | PENDING, INDEXING, COMPLETED, FAILED |
 | last_indexed_at | TIMESTAMPTZ | |
 | created_at | TIMESTAMPTZ | |
 
-**Indexes:** `organization_id`, `github_repository_id`, `indexing_status`
+**Indexes:** `indexing_status`
 
 ---
 

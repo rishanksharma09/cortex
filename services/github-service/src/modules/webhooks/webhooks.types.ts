@@ -16,6 +16,25 @@ export interface GitHubWebhookPayload {
   };
   installation?: {
     id: number;
+    account?: {
+      id: number;
+      login: string;
+    };
   };
+  repositories?: {
+    id: number;
+    name: string;
+    full_name: string;
+  }[];
+  repositories_added?: {
+    id: number;
+    name: string;
+    full_name: string;
+  }[];
+  repositories_removed?: {
+    id: number;
+    name: string;
+    full_name: string;
+  }[];
   [key: string]: any; // Allow other GitHub fields
 }
