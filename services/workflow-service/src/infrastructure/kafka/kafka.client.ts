@@ -1,0 +1,41 @@
+import { Kafka, Producer, Consumer } from 'kafkajs';
+import { env } from '../../config/env.js';
+import logger from '../../utils/logger.js';
+import { KafkaConnectionError } from '../../core/errors/index.js';
+
+// 1. Initialize the Kafka instance
+const kafka = new Kafka({
+  clientId: env.KAFKA_CLIENT_ID,
+  brokers: env.KAFKA_BROKERS.split(','),
+  retry: {
+    initialRetryTime: 100,
+    retries: 8
+  }
+});
+
+export const producer: Producer = kafka.producer();
+export const consumer: Consumer = kafka.consumer({ groupId: env.KAFKA_GROUP_ID });
+
+export const connectKafka = async () => {
+  try {
+    logger.info('Attempting to connect to Kafka...');
+    await producer.connect();
+    logger.info('Kafka Producer connected successfully');
+    
+    await consumer.connect();
+    logger.info('Kafka Consumer connected successfully');
+  } catch (error) {
+    logger.error({ error }, 'Failed to connect to Kafka brokers');
+    throw new KafkaConnectionError('Failed to connect to Kafka brokers', error);
+  }
+};
+
+export const disconnectKafka = async () => {
+  try {
+    await producer.disconnect();
+    await consumer.disconnect();
+    logger.info('Disconnected from Kafka');
+  } catch (error) {
+    logger.error({ error }, 'Error disconnecting from Kafka');
+  }
+};

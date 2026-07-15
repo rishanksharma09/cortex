@@ -16,8 +16,9 @@ app.get('/health', (req, res) => {
   res.status(200).send({ status: 'OK', service: 'workflow-service' });
 });
 
-// We will mount routes here later
-// app.use('/jobs', jobsRouter);
+import jobsRouter from './modules/jobs/jobs.routes.js';
+
+app.use('/api/v1/jobs', jobsRouter);
 
 // Global Error Handler must be the last middleware
 app.use(errorHandler);
