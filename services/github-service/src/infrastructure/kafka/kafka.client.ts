@@ -24,6 +24,18 @@ export async function connectKafka() {
 
         await consumer.connect();
         logger.info(' Kafka Consumer connected successfully');
+
+        const admin = kafka.admin();
+        await admin.connect();
+        await admin.createTopics({
+            topics: [
+                { topic: 'engineering.pr.opened' },
+                { topic: 'engineering.installation.created' },
+                { topic: 'engineering.repository.connected' }
+            ]
+        });
+        await admin.disconnect();
+        logger.info(' Kafka topics auto-created successfully');
     } catch (error) {
         throw new KafkaConnectionError("Failed to connect to Kafka Broker", error);
     }

@@ -1,11 +1,16 @@
-import {PrismaClient} from '@prisma/client';
-import pg from 'pg';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '@prisma/client';
 import logger from '../../utils/logger.js';
 
-const connectionString = process.env.DATABASE_URL || 'postgres://user:password@localhost:5432/cortex?schema=workflow';
+import pg from 'pg';
+import { PrismaPg } from '@prisma/adapter-pg';
 
-const pool = new pg.Pool({ connectionString });
+const connectionString = process.env.DATABASE_URL || 'postgres://user:password@localhost:5432/cortex?schema=workflow_svc';
+
+const url = new URL(connectionString);
+const schema = url.searchParams.get('schema') || 'public';
+url.searchParams.set('options', `-c search_path=${schema}`);
+
+const pool = new pg.Pool({ connectionString: url.toString() });
 const adapter = new PrismaPg(pool);
 
 export const prisma = new PrismaClient({

@@ -10,7 +10,13 @@ const app = express();
 app.use(helmet());
 app.use(cors());
 app.use(express.json());
-app.use(pinoHttp({ logger }) as any);
+app.use(pinoHttp({ 
+  logger,
+  serializers: {
+    req: (req) => ({ method: req.method, url: req.url }),
+    res: (res) => ({ statusCode: res.statusCode }),
+  }
+}) as any);
 
 app.get('/health', (req, res) => {
   res.status(200).send({ status: 'OK', service: 'workflow-service' });

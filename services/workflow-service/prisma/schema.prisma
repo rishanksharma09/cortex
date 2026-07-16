@@ -1,10 +1,11 @@
 datasource db {
   provider = "postgresql"
+  schemas  = ["workflow_svc"]
 }
 
 generator client {
   provider        = "prisma-client-js"
-  previewFeatures = ["tracing"]
+  previewFeatures = ["tracing", "multiSchema"]
 }
 
 enum JobStatus {
@@ -13,6 +14,8 @@ enum JobStatus {
   TOOLS_COMPLETE
   COMPLETED
   FAILED
+
+  @@schema("workflow_svc")
 }
 
 enum IndexingStatus {
@@ -20,6 +23,8 @@ enum IndexingStatus {
   INDEXING
   COMPLETED
   FAILED
+
+  @@schema("workflow_svc")
 }
 
 model Repository {
@@ -33,6 +38,7 @@ model Repository {
   @@index([installationId])
   @@index([indexingStatus])
   @@map("repositories")
+  @@schema("workflow_svc")
 }
 
 model ReviewJob {
@@ -53,4 +59,5 @@ model ReviewJob {
   @@index([installationId])
   @@index([status])
   @@map("review_jobs")
+  @@schema("workflow_svc")
 }

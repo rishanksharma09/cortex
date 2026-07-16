@@ -20,11 +20,10 @@ export class WebhooksService {
         messages: [
           { 
             value: JSON.stringify({
-              prNumber: pull_request.number,
-              repoFullName: repository.full_name,
+              repoId: repository.id,
               installationId: installation?.id,
-              action: action,
-              latestCommitSha: pull_request.head?.sha
+              prNumber: pull_request.number,
+              commitSha: pull_request.head?.sha
             }) 
           }
         ]

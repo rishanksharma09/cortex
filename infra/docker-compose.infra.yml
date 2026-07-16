@@ -70,6 +70,7 @@ services:
 
       # Required for KRaft single-node
       CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
 
     volumes:
       - kafka_data:/var/lib/kafka/data

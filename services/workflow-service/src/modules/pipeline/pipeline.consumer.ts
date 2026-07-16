@@ -1,4 +1,4 @@
-import { consumer } from '../../infrastructure/kafka/kafka.client.js';
+import { consumer, kafka } from '../../infrastructure/kafka/kafka.client.js';
 import logger from '../../utils/logger.js';
 import { PipelineService } from './pipeline.service.js';
 import {
@@ -11,7 +11,6 @@ import {
 
 export const startPipelineConsumer = async () => {
   try {
-    // 1. Subscribe to all relevant topics
     const topics = [
       'engineering.repository.connected',
       'engineering.repository.indexed',
@@ -21,6 +20,15 @@ export const startPipelineConsumer = async () => {
       'engineering.review.completed',
     ];
 
+    // Auto-create topics so the consumer doesn't crash on first boot
+    const admin = kafka.admin();
+    await admin.connect();
+    await admin.createTopics({
+      topics: topics.map(t => ({ topic: t }))
+    });
+    await admin.disconnect();
+
+    // 1. Subscribe to all relevant topics
     await consumer.subscribe({ topics, fromBeginning: false });
 
      await consumer.run({

@@ -65,7 +65,7 @@ export class InstallationsService {
       value: JSON.stringify({
         installationId,
         repoId: repo.id,
-        repoFullName: repo.full_name,
+        fullName: repo.full_name,
         repoName: repo.name,
         timestamp: new Date().toISOString()
       })

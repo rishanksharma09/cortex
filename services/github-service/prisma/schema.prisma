@@ -1,16 +1,19 @@
 datasource db {
   provider = "postgresql"
+  schemas  = ["github_svc"]
 }
 
 generator client {
   provider        = "prisma-client-js"
-  previewFeatures = ["tracing"]
+  previewFeatures = ["tracing", "multiSchema"]
 }
 
 enum PRStatus {
   OPEN
   CLOSED
   MERGED
+
+  @@schema("github_svc")
 }
 
 model PullRequest {
@@ -29,4 +32,5 @@ model PullRequest {
   updated_at        DateTime @updatedAt
 
   @@unique([repo_id, pr_number])
+  @@schema("github_svc")
 }

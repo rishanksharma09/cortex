@@ -12,16 +12,28 @@ const prismaLogOptions = env.NODE_ENV === "development"
     ]
   : [{ emit: "stdout" as const, level: "error" as const }];
 
+import pg from 'pg';
+import { PrismaPg } from '@prisma/adapter-pg';
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
 };
 
-export const prisma =
-  globalForPrisma.prisma ??
-  new PrismaClient({
+const createPrismaClient = () => {
+  const url = new URL(env.DATABASE_URL);
+  const schema = url.searchParams.get('schema') || 'public';
+  url.searchParams.set('options', `-c search_path=${schema}`);
+  
+  const pool = new pg.Pool({ connectionString: url.toString() });
+  const adapter = new PrismaPg(pool);
+  
+  return new PrismaClient({
+    adapter,
     log: prismaLogOptions,
   });
+};
+
+export const prisma = globalForPrisma.prisma ?? createPrismaClient();
 
 if (env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;

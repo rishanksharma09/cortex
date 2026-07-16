@@ -4,7 +4,7 @@ import logger from '../../utils/logger.js';
 import { KafkaConnectionError } from '../../core/errors/index.js';
 
 // 1. Initialize the Kafka instance
-const kafka = new Kafka({
+export const kafka = new Kafka({
   clientId: env.KAFKA_CLIENT_ID,
   brokers: env.KAFKA_BROKERS.split(','),
   retry: {
