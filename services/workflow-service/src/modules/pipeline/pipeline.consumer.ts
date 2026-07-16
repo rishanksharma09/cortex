@@ -13,22 +13,14 @@ export const startPipelineConsumer = async () => {
   try {
     const topics = [
       'engineering.repository.connected',
-      'engineering.repository.indexed',
+      // 'engineering.repository.indexed',
       'engineering.pr.opened',
-      'engineering.context.bundle.ready',
-      'engineering.tools.completed',
-      'engineering.review.completed',
+      // 'engineering.context.bundle.ready',
+      // 'engineering.tools.completed',
+      // 'engineering.review.completed',
     ];
 
-    // Auto-create topics so the consumer doesn't crash on first boot
-    const admin = kafka.admin();
-    await admin.connect();
-    await admin.createTopics({
-      topics: topics.map(t => ({ topic: t }))
-    });
-    await admin.disconnect();
 
-    // 1. Subscribe to all relevant topics
     await consumer.subscribe({ topics, fromBeginning: false });
 
      await consumer.run({
