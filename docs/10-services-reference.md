@@ -236,6 +236,7 @@ Builds the complete review-ready information package. Combines deterministic con
 - Consume `engineering.review.created`
 - **Phase 1 — Context (deterministic):**
   - Fetch PR diff from GitHub API (via GitHub Service or direct API call)
+  - Fetch PR description and linked issues (e.g., 'Fixes #45') from GitHub API
   - Fetch list of changed files
   - Read indexed code metadata from PostgreSQL
   - Fetch git history (last 20 commits)

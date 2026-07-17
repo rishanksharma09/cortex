@@ -5,7 +5,7 @@ import path from 'path';
 
 
 export class BundlerService {
-  static async createBundle(diff: string, metadata: any) {
+  static async createBundle(diff: string, prMetadata: { prDescription: string; relatedIssues: any[] }, metadata: any) {
     logger.info('Creating context bundle from diff...');
     const parsedFiles = parseDiff(diff);
 
@@ -33,6 +33,7 @@ export class BundlerService {
 
     return {
       metadata,
+      prMetadata,
       files: cleanedFiles
     };
 

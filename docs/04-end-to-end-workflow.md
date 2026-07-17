@@ -144,6 +144,7 @@ Workflow Service
 ```
 Phase 1 — Context Collection (deterministic)
   - Fetch PR diff from GitHub API
+  - Fetch PR description and linked issues (e.g., 'Fixes #45') via GitHub API
   - Fetch list of changed files
   - Clone/checkout latest commit
   - Read indexed code metadata from PostgreSQL

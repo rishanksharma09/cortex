@@ -3,7 +3,8 @@ import { GitHubFetcherService } from '../github-fetcher/fetcher.service.js';
 import { BundlerService } from '../bundler/bundler.service.js';
 
 import { ReviewCreatedPayload } from './pipeline.schemas.js';
-
+import { redis } from '../../infrastructure/redis/redis.client.js';
+import { publishContextReady } from './pipeline.publisher.js';
 export class PipelineService {
   static async handleReviewCreated(payload: ReviewCreatedPayload) {
     logger.info({ jobId: payload.jobId }, 'Starting context pipeline...');
@@ -11,16 +12,23 @@ export class PipelineService {
     try {
       
       logger.info({ prNumber: payload.prNumber, repoFullName: payload.repoFullName }, 'Fetching PR diff...');
-      const rawDiff = await GitHubFetcherService.fetchPullRequestDiff(
-        parseInt(payload.installationId),
-        payload.repoFullName,
-        payload.prNumber
-      );
+      const [rawDiff, prMetadata] = await Promise.all([
+        GitHubFetcherService.fetchPullRequestDiff(
+          parseInt(payload.installationId),
+          payload.repoFullName,
+          payload.prNumber
+        ),
+        GitHubFetcherService.fetchPullRequestMetadata(
+          parseInt(payload.installationId),
+          payload.repoFullName,
+          payload.prNumber
+        )
+      ]);
 
-      logger.info({ diffLength: rawDiff.length }, 'Successfully fetched PR diff');
+      logger.info({ diffLength: rawDiff.length, metadataLength: prMetadata.relatedIssues.length }, 'Successfully fetched PR diff and metadata');
 
       
-      const bundle = await BundlerService.createBundle(rawDiff, {
+      const bundle = await BundlerService.createBundle(rawDiff, prMetadata, {
         jobId: payload.jobId,
         repoFullName: payload.repoFullName,
         prNumber: payload.prNumber
@@ -28,10 +36,15 @@ export class PipelineService {
 
       logger.info({ jobId: payload.jobId }, 'Successfully bundled context');
 
-      // 3. TODO: Save to Redis and Publish event back to Kafka
-      // e.g. await redis.set(`bundle:${payload.jobId}`, JSON.stringify(bundle));
-      // await PipelinePublisher.publishContextReady(...)
-      
+      const redisKey = `context:bundle:${payload.jobId}`;
+      await redis.setex(redisKey, 86400, JSON.stringify(bundle)); // 24 hours
+      logger.info({ redisKey }, 'Saved context bundle to Redis');
+
+      await publishContextReady({
+        jobId: payload.jobId,
+        repoId: payload.repoId,
+        prNumber: payload.prNumber
+      });
     } catch (error) {
       logger.error({ err: error, jobId: payload.jobId }, 'Pipeline failed');
       throw error;
