@@ -2,7 +2,7 @@ import logger from '../../utils/logger.js';
 import { producer } from '../../infrastructure/kafka/kafka.client.js';
 
 
-export const publishReviewCreated = async (payload: { jobId: string; repoId: bigint; prNumber: number }) => {
+export const publishReviewCreated = async (payload: { jobId: string; repoId: bigint; prNumber: number; installationId: bigint; repoFullName: string }) => {
   try {
     await producer.send({
       topic: 'engineering.review.created',
@@ -13,6 +13,8 @@ export const publishReviewCreated = async (payload: { jobId: string; repoId: big
             jobId: payload.jobId,
             repoId: payload.repoId.toString(),
             prNumber: payload.prNumber,
+            installationId: payload.installationId.toString(),
+            repoFullName: payload.repoFullName,
             timestamp: new Date().toISOString(),
           }),
         },

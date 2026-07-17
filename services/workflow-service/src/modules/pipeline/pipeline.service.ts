@@ -94,6 +94,8 @@ export class PipelineService {
       jobId: job.id,
       repoId: job.repoId,
       prNumber: job.prNumber,
+      installationId: job.installationId,
+      repoFullName: repo.fullName,
     });
   }
 

@@ -18,8 +18,9 @@ export class GitHubFetcherService {
       
       return response.data as unknown as string;
     } catch (error) {
-      logger.error('Failed to fetch PR diff from GitHub', error);
+      logger.error({ err: error as Error }, 'Failed to fetch PR diff from GitHub');
       throw error;
     }
   }
+  
 }

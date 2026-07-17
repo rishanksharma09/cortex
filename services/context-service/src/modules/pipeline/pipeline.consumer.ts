@@ -1,5 +1,7 @@
 import { consumer } from '../../infrastructure/kafka/kafka.client.js';
 import logger from '../../utils/logger.js';
+import { PipelineService } from './pipeline.service.js';
+import { ReviewCreatedSchema } from './pipeline.schemas.js';
 
 export const startPipelineConsumer = async () => {
   try {
@@ -9,15 +11,20 @@ export const startPipelineConsumer = async () => {
       eachMessage: async ({ topic, partition, message }) => {
         try {
           if (!message.value) return;
-          const payload = JSON.parse(message.value.toString());
-          logger.info({ topic, payload }, 'Received review created event. Starting context gathering...');
-          // TODO: Call PipelineService to fetch and bundle
+          
+          const rawPayload = JSON.parse(message.value.toString());
+          const payload = ReviewCreatedSchema.parse(rawPayload);
+          
+          logger.info({ topic, jobId: payload.jobId }, 'Received review created event. Starting context gathering...');
+          
+          await PipelineService.handleReviewCreated(payload);
+          
         } catch (err) {
-          logger.error('Error processing Kafka message', err);
+          logger.error({ err: err as Error }, 'Error processing Kafka message');
         }
       }
     });
   } catch (error) {
-    logger.error('Failed to start pipeline consumer', error);
+    logger.error({ err: error as Error}, 'Failed to start pipeline consumer');
   }
 };

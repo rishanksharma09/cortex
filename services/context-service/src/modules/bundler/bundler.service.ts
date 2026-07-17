@@ -1,13 +1,40 @@
 import logger from '../../utils/logger.js';
+import parseDiff from 'parse-diff';
+import { IGNORED_EXTENSIONS } from './bundler.contstants.js';
+import path from 'path';
+
 
 export class BundlerService {
   static async createBundle(diff: string, metadata: any) {
     logger.info('Creating context bundle from diff...');
-    // TODO: Parse diff, filter out lockfiles, format into JSON
+    const parsedFiles = parseDiff(diff);
+
+    const relevantFiles = parsedFiles.filter(file => {
+
+      const ext = file.to ? path.extname(file.to) : '';
+
+      if (IGNORED_EXTENSIONS.includes(ext)) return false;
+
+      const filename = file.to || file.from || '';
+      if (filename.includes('package-lock.json') || filename.includes('yarn.lock')) return false;
+
+      // Skip empty diffs
+      if (file.chunks.length === 0) return false;
+
+      return true;
+    });
+
+    const cleanedFiles = relevantFiles.map(file => ({
+      filename: file.to || file.from,
+      additions: file.additions,
+      deletions: file.deletions,
+      changes: file.chunks.map(chunk => chunk.content).join('\n')
+    }));
+
     return {
-      diffLength: diff.length,
-      rawDiff: diff,
-      metadata
+      metadata,
+      files: cleanedFiles
     };
+
   }
 }
