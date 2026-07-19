@@ -10,7 +10,7 @@ const startServer = async () => {
     await startPipelineConsumer();
 
     const server = app.listen(env.PORT, () => {
-      logger.info(`Context Service listening on port ${env.PORT} in ${env.NODE_ENV} mode`);
+      logger.info(`Tool Service listening on port ${env.PORT} in ${env.NODE_ENV} mode`);
     });
 
     const gracefulShutdown = async (signal: string) => {
