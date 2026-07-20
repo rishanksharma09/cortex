@@ -4,7 +4,6 @@ import cors from 'cors';
 import { pinoHttp } from 'pino-http';
 import logger from './utils/logger.js';
 import { errorHandler } from './middleware/errorHandler.js';
-
 const app = express();
 
 app.use(helmet());
@@ -19,7 +18,7 @@ app.use(pinoHttp({
 }) as any);
 
 app.get('/health', (req, res) => {
-  res.status(200).send({ status: 'OK', service: 'context-service' });
+  res.status(200).send({ status: 'OK', service: 'tool-service' });
 });
 
 // Global Error Handler must be the last middleware

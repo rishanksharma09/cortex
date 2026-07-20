@@ -5,7 +5,7 @@ import { KafkaConnectionError } from '../../core/errors/index.js';
 
 // 1. Initialize the Kafka instance
 export const kafka = new Kafka({
-  clientId: 'context-service',
+  clientId: 'tool-service',
   brokers: env.KAFKA_BROKERS.split(','),
   retry: {
     initialRetryTime: 100,
@@ -14,7 +14,7 @@ export const kafka = new Kafka({
 });
 
 export const producer: Producer = kafka.producer();
-export const consumer: Consumer = kafka.consumer({ groupId: 'context-service-group' });
+export const consumer: Consumer = kafka.consumer({ groupId: 'tool-service-group' });
 
 export const connectKafka = async () => {
   try {
@@ -29,7 +29,8 @@ export const connectKafka = async () => {
     await admin.connect();
     await admin.createTopics({
       topics: [
-        { topic: 'engineering.review.created' }
+        { topic: 'engineering.tools.completed' },
+        { topic: 'engineering.context.bundle.ready' }
       ]
     });
     await admin.disconnect();

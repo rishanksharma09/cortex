@@ -43,7 +43,8 @@ export class PipelineService {
       await publishContextReady({
         jobId: payload.jobId,
         repoId: payload.repoId,
-        prNumber: payload.prNumber
+        prNumber: payload.prNumber,
+        installationId: parseInt(payload.installationId)
       });
     } catch (error) {
       logger.error({ err: error, jobId: payload.jobId }, 'Pipeline failed');
