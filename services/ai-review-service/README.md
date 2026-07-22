@@ -1,8 +1,3 @@
-# Ai Review Service
+# AI Review Service
 
-See [docs/10-services-reference.md](../../docs/10-services-reference.md) for full service documentation.
-
-## Local Development
-
-TBD — language and framework to be decided.
-
+This is the AI Review Service for Cortex.
