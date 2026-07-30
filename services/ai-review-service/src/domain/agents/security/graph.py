@@ -22,25 +22,20 @@ def run_security_agent(state: AgentState) -> dict:
         ("human", "Please analyze the code and provide the security findings.")
     ])
 
-    # 4. Create the LangChain pipeline (Prompt -> LLM)
     chain = prompt | structured_llm
 
-    # 5. Extract the data from the state to inject into the prompt
-    # We must convert the Pydantic models back to JSON strings for the prompt
+
     semgrep_json_string = json.dumps(state.tool_results.model_dump(), indent=2)
     git_diff_string = state.context_bundle.git_diff
 
-    # 6. Execute the LLM
     print("--> [Security Agent] Calling LLM...")
     response_findings = chain.invoke({
         "git_diff": git_diff_string,
         "semgrep_json": semgrep_json_string
     })
 
-    # 7. Convert the Pydantic objects back to dictionaries to store in the State
     drafts = [finding.model_dump() for finding in response_findings]
     
     print(f"--> [Security Agent] Finished! Found {len(drafts)} issues.")
 
-    # 8. Return the partial state update (LangGraph will automatically append this to the main state)
     return {"security_drafts": drafts}
