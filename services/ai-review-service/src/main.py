@@ -1,6 +1,24 @@
+import asyncio
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 import uvicorn
-app = FastAPI(title="AI Review Service")
+from src.infrastructure.kafka.consumer import start_kafka_consumer, stop_kafka_consumer
+from src.api.routes import router as reviews_router
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Start the background task for the Kafka consumer
+    consumer_task = asyncio.create_task(start_kafka_consumer())
+    yield
+    # Stop the consumer loop gracefully on shutdown
+    await stop_kafka_consumer()
+    try:
+        await consumer_task
+    except asyncio.CancelledError:
+        pass
+
+app = FastAPI(title="AI Review Service", lifespan=lifespan)
+app.include_router(reviews_router)
 
 @app.get("/health")
 async def health_check():

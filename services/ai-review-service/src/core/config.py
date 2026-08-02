@@ -7,6 +7,9 @@ class Settings(BaseSettings):
     # Redis configuration
     REDIS_URL: str = "redis://localhost:6379"
     
+    # Kafka configuration
+    KAFKA_BROKERS: str = "localhost:9092"
+    
     # Database configuration
     DATABASE_URL: str = "postgresql://ai_user:CortexAi#33@localhost:5432/cortex?schema=ai_svc"
     
