@@ -15,7 +15,8 @@ def run_security_agent(state: AgentState) -> dict:
 
     llm = get_llm()
 
-    structured_llm = llm.with_structured_output(list[ReviewFinding])
+    from pydantic import RootModel
+    structured_llm = llm.with_structured_output(RootModel[list[ReviewFinding]])
 
     prompt = ChatPromptTemplate.from_messages([
         ("system", SECURITY_SYSTEM_PROMPT),
@@ -34,7 +35,7 @@ def run_security_agent(state: AgentState) -> dict:
         "semgrep_json": semgrep_json_string
     })
 
-    drafts = [finding.model_dump() for finding in response_findings]
+    drafts = [finding.model_dump() for finding in response_findings.root]
     
     print(f"--> [Security Agent] Finished! Found {len(drafts)} issues.")
 

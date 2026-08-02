@@ -12,7 +12,8 @@ def run_architecture_agent(state: AgentState) -> dict:
 
     llm = get_llm()
 
-    structured_llm = llm.with_structured_output(list[ReviewFinding])
+    from pydantic import RootModel
+    structured_llm = llm.with_structured_output(RootModel[list[ReviewFinding]])
 
     prompt = ChatPromptTemplate.from_messages([
         ("system", ARCHITECTURE_SYSTEM_PROMPT),
@@ -30,7 +31,7 @@ def run_architecture_agent(state: AgentState) -> dict:
         "changed_files": changed_files_string
     })
 
-    drafts = [finding.model_dump() for finding in response_findings]
+    drafts = [finding.model_dump() for finding in response_findings.root]
     
     print(f"--> [Architecture Agent] Finished! Found {len(drafts)} issues.")
 
