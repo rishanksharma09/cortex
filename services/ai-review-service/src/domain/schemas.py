@@ -44,6 +44,8 @@ class FindingEvidence(BaseModel):
 
 class ReviewFinding(BaseModel):
     findingId: str = Field(..., description="A unique ID (uuid) for this finding")
+    file: str = Field(..., description="The file path where the issue was found")
+    line: Optional[int] = Field(default=None, description="The line number where the issue was found")
     severity: str = Field(..., description="CRITICAL, HIGH, MEDIUM, LOW, or INFO")
     confidence: float = Field(..., description="Score from 0.0 to 1.0")
     recommendation: str = Field(..., description="Actionable fix or advice for the developer")

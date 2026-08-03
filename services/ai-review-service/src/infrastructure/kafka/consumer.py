@@ -137,7 +137,7 @@ async def handle_tools_completed(payload: dict):
                     "file": f.file,
                     "line": f.line,
                     "recommendation": f.recommendation,
-                    "evidence": []
+                    "evidence": [ev.model_dump() for ev in f.evidence]
                 })
             
             await add_review_findings(session, report.id, findings_data)

@@ -82,7 +82,7 @@ async def run_review_workflow(
     job_id: str,
     context_bundle: ContextBundle,
     tool_results: ToolResults
-) -> FinalReview:
+) -> AgentState:
     """
     Executes the multi-agent code review workflow end-to-end.
     """
@@ -99,8 +99,5 @@ async def run_review_workflow(
     final_state_dict = await orchestrator_graph.ainvoke(initial_state)
     
     if isinstance(final_state_dict, dict):
-        final_review = final_state_dict.get("final_review")
-    else:
-        final_review = final_state_dict.final_review
-        
-    return final_review
+        return AgentState(**final_state_dict)
+    return final_state_dict

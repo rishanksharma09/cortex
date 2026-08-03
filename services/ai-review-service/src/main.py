@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 import uvicorn
 from src.infrastructure.kafka.consumer import start_kafka_consumer, stop_kafka_consumer
+from src.infrastructure.kafka.publisher import stop_producer
 from src.api.routes import router as reviews_router
 
 @asynccontextmanager
@@ -12,6 +13,8 @@ async def lifespan(app: FastAPI):
     yield
     # Stop the consumer loop gracefully on shutdown
     await stop_kafka_consumer()
+    # Stop the producer/publisher gracefully on shutdown
+    await stop_producer()
     try:
         await consumer_task
     except asyncio.CancelledError:
