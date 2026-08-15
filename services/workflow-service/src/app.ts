@@ -12,6 +12,7 @@ app.use(cors());
 app.use(express.json());
 app.use(pinoHttp({ 
   logger,
+  autoLogging: { ignore: (req: any) => req.url === '/metrics' },
   serializers: {
     req: (req) => ({ method: req.method, url: req.url }),
     res: (res) => ({ statusCode: res.statusCode }),

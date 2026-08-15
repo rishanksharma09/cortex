@@ -15,9 +15,9 @@ export const startPipelineConsumer = async () => {
       'engineering.repository.connected',
       // 'engineering.repository.indexed',
       'engineering.pr.opened',
-      // 'engineering.context.bundle.ready',
-      // 'engineering.tools.completed',
-      // 'engineering.review.completed',
+      'engineering.context.bundle.ready',
+      'engineering.tools.completed',
+      'engineering.review.completed',
     ];
 
 

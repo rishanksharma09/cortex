@@ -9,16 +9,18 @@ import { globalRateLimiter } from './middleware/rateLimiter';
 import { tracingMiddleware } from './middleware/tracing';
 import { metricsMiddleware } from './middleware/metrics';
 import { metricsRegistry } from './utils/metrics';
+import { webhookProxy } from './middleware/webhookProxy';
 
 const app = express();
 
 app.use(helmet());
 app.use(cors());
 
-
 app.use(globalRateLimiter);
 app.use(tracingMiddleware);
 app.use(metricsMiddleware);
+
+app.use('/webhooks/github', webhookProxy);
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -26,6 +28,7 @@ app.use(express.urlencoded({ extended: true }));
 
 app.use(pinoHttp({ 
   logger,
+  autoLogging: { ignore: (req) => req.url === '/metrics' },
   serializers: {
     req: (req) => ({ method: req.method, url: req.url }),
     res: (res) => ({ status: res.statusCode }),

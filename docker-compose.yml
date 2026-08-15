@@ -13,6 +13,8 @@ services:
       # Mount shared proto files so gRPC can read them at runtime
       - ./shared:/app/shared
     restart: unless-stopped
+    environment:
+      - NODE_ENV=production
     env_file:
       - ./services/auth-service/.env
     networks:
@@ -26,18 +28,74 @@ services:
     ports:
       - "8000:8000"
     environment:
+      - NODE_ENV=production
       # Override local URLs with Docker container names
       - REDIS_URL=redis://cortex-redis:6379
       - AUTH_SERVICE_GRPC_URL=auth-service:9001
       - AUTH_SERVICE_HTTP_URL=http://auth-service:8001
+      - GITHUB_SERVICE_HTTP_URL=http://github-service:8002
     volumes:
       # Mount shared proto files so gRPC can read them at runtime
       - ./shared:/app/shared
     depends_on:
       - auth-service
+      - github-service
     restart: unless-stopped
     env_file:
       - ./services/api-gateway/.env
+    networks:
+      - cortex
+
+  github-service:
+    build:
+      context: ./services/github-service
+      dockerfile: Dockerfile
+    container_name: cortex-github-service
+    ports:
+      - "8002:8002"
+    environment:
+      - NODE_ENV=production
+      - KAFKA_BROKER_URL=kafka:9092
+    volumes:
+      - ./shared:/app/shared
+    restart: unless-stopped
+    env_file:
+      - ./services/github-service/.env
+    networks:
+      - cortex
+
+  workflow-service:
+    build:
+      context: ./services/workflow-service
+      dockerfile: Dockerfile
+    container_name: cortex-workflow-service
+    ports:
+      - "8003:8003"
+    environment:
+      - NODE_ENV=production
+      - KAFKA_BROKERS=kafka:9092
+    volumes:
+      - ./shared:/app/shared
+    restart: unless-stopped
+    env_file:
+      - ./services/workflow-service/.env
+    networks:
+      - cortex
+
+  ai-review-service:
+    build:
+      context: ./services/ai-review-service
+      dockerfile: Dockerfile
+    container_name: cortex-ai-review-service
+    ports:
+      - "8007:8007"
+    environment:
+      - KAFKA_BROKERS=kafka:9092
+    volumes:
+      - ./shared:/app/shared
+    restart: unless-stopped
+    env_file:
+      - ./services/ai-review-service/.env
     networks:
       - cortex
 

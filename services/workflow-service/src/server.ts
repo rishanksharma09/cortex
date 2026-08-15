@@ -1,6 +1,9 @@
 import { app } from './app.js';
 import logger from './utils/logger.js';
 import { connectKafka, disconnectKafka } from './infrastructure/kafka/kafka.client.js';
+import { env } from './config/env.js';
+
+console.log("DEBUG KAFKA_BROKERS:", env.KAFKA_BROKERS);
 import { startPipelineConsumer } from './modules/pipeline/pipeline.consumer.js';
 
 const PORT = process.env.PORT || 8003;

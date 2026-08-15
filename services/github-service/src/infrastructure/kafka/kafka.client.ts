@@ -31,7 +31,8 @@ export async function connectKafka() {
             topics: [
                 { topic: 'engineering.pr.opened' },
                 { topic: 'engineering.installation.created' },
-                { topic: 'engineering.repository.connected' }
+                { topic: 'engineering.repository.connected' },
+                { topic: 'engineering.feedback.received' }
             ]
         });
         await admin.disconnect();

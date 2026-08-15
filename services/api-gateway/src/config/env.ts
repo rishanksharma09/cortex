@@ -12,6 +12,7 @@ const envSchema = z.object({
   WORKFLOW_SERVICE_GRPC_URL: z.string().default('localhost:50052'),
   OTEL_EXPORTER_OTLP_ENDPOINT: z.string().default('http://localhost:4317'),
   OTEL_SERVICE_NAME: z.string().default('api-gateway'),
+  GITHUB_SERVICE_HTTP_URL: z.string().url().default('http://localhost:8002'),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);
@@ -30,4 +31,5 @@ export const config = {
   workflowServiceGrpcUrl: parsedEnv.data.WORKFLOW_SERVICE_GRPC_URL,
   otelExporterOtlpEndpoint: parsedEnv.data.OTEL_EXPORTER_OTLP_ENDPOINT,
   otelServiceName: parsedEnv.data.OTEL_SERVICE_NAME,
+  githubServiceHttpUrl: parsedEnv.data.GITHUB_SERVICE_HTTP_URL,
 };

@@ -6,6 +6,14 @@ from src.infrastructure.kafka.consumer import start_kafka_consumer, stop_kafka_c
 from src.infrastructure.kafka.publisher import stop_producer
 from src.api.routes import router as reviews_router
 
+import logging
+
+class EndpointFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        return record.args and len(record.args) >= 3 and record.args[2] != "/metrics"
+
+logging.getLogger("uvicorn.access").addFilter(EndpointFilter())
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Start the background task for the Kafka consumer
@@ -29,4 +37,4 @@ async def health_check():
 
 
 if __name__ == "__main__":
-    uvicorn.run("main:app", host="0.0.0.0", port=8007, reload=True)
+    uvicorn.run("src.main:app", host="0.0.0.0", port=8007, reload=True)

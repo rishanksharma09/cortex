@@ -3,8 +3,9 @@ import * as protoLoader from '@grpc/proto-loader';
 import path from 'path';
 import { config } from '../../config/env';
 
-
-const PROTO_PATH = path.resolve(__dirname, '../../../../../shared/proto/auth.proto');
+const PROTO_PATH = process.env.NODE_ENV === 'production'
+  ? path.resolve(process.cwd(), 'shared/proto/auth.proto')
+  : path.resolve(__dirname, '../../../../../shared/proto/auth.proto');
 
 const packageDefinition = protoLoader.loadSync(PROTO_PATH, {
   keepCase: true,

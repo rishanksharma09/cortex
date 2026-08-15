@@ -22,6 +22,7 @@ app.use(
 app.use(
   (pinoHttp as any)({
     logger,
+    autoLogging: { ignore: (req: any) => req.url === '/metrics' },
     serializers: {
       req: (req: any) => ({ method: req.method, url: req.url }),
       res: (res: any) => ({ status: res.statusCode }),

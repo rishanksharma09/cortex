@@ -31,6 +31,7 @@ app.use(cookieParser());
 app.use(
   pinoHttp({
     logger,
+    autoLogging: { ignore: (req) => req.url === '/metrics' },
     serializers: {
       req: (req) => ({ method: req.method, url: req.url }),
       res: (res) => ({ status: res.statusCode }),

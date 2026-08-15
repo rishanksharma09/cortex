@@ -6,7 +6,9 @@ import { getUser } from "./handlers/getUser";
 import logger from "../utils/logger";
 import { config } from "../config";
 
-const PROTO_PATH = path.join(__dirname, "../../../../shared/proto/auth.proto");
+const PROTO_PATH = process.env.NODE_ENV === 'production'
+  ? path.resolve(process.cwd(), 'shared/proto/auth.proto')
+  : path.join(__dirname, "../../../../shared/proto/auth.proto");
 
 export const startGrpcServer = (): grpc.Server => {
   const packageDef = protoLoader.loadSync(PROTO_PATH, {

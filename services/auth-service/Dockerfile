@@ -1,11 +1,12 @@
 FROM node:20-alpine AS builder
 
 WORKDIR /app
+RUN apk add --no-cache openssl
 
 # Install dependencies
 COPY package*.json ./
 COPY prisma ./prisma/
-RUN npm ci
+RUN npm ci --legacy-peer-deps
 
 # Generate Prisma client
 RUN npx prisma generate
@@ -18,18 +19,19 @@ COPY src/ ./src/
 RUN npm run build
 
 # Production stage
-FROM node:20-alpine
+FROM docker.io/library/node:20-alpine
+RUN apk add --no-cache openssl
 
 WORKDIR /app
 
 # Copy package files and install only production dependencies
 COPY package*.json ./
-COPY prisma ./prisma/
-RUN npm ci --only=production
-RUN npx prisma generate
+RUN npm ci --only=production --legacy-peer-deps
 
-# Copy built artifacts from the builder stage
+# Copy built artifacts and prisma client from the builder stage
 COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
+COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 
 # Set env to production
 ENV NODE_ENV=production
