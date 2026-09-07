@@ -4,7 +4,11 @@ import asyncio
 import time
 from aiokafka import AIOKafkaConsumer
 from src.core.config import settings
-from src.infrastructure.redis.redis_client import get_context_bundle, get_tool_results
+from src.infrastructure.redis.redis_client import (
+    get_context_bundle, 
+    get_tool_results, 
+    save_review_results
+)
 from src.domain.orchestrator import run_review_workflow
 from src.infrastructure.database.session import async_session_factory
 from src.infrastructure.database.repository import (
@@ -108,78 +112,83 @@ async def handle_tools_completed(payload: dict):
         logger.warning(f"No final review generated for job {job_id}")
         return
 
-    # 3. Save results to PostgreSQL
-    async with async_session_factory() as session:
+    # 3. Save full review results to Redis for high availability
+    try:
+        await save_review_results(job_id, final_review.model_dump())
+    except Exception as e:
+        logger.warning(f"Failed to cache review results to Redis for job {job_id}: {e}")
+
+    # 4. Save results to PostgreSQL (if configured)
+    if async_session_factory is not None:
         try:
-            # A. Create Review Report
-            report = await create_review_report(
-                db=session,
-                review_job_id=job_id,
-                risk_score=final_review.risk_score,
-                summary=final_review.summary
-            )
+            async with async_session_factory() as session:
+                try:
+                    # A. Create Review Report
+                    report = await create_review_report(
+                        db=session,
+                        review_job_id=job_id,
+                        risk_score=final_review.risk_score,
+                        summary=final_review.summary
+                    )
 
-            # B. Save Findings
-            findings_data = []
-            for f in final_review.findings:
-                # Find which agent produced this draft finding (default to SECURITY)
-                agent_type = "SECURITY"
-                rec_lower = f.recommendation.lower()
-                if any(k in rec_lower for k in ["test", "coverage", "mock", "assert"]):
-                    agent_type = "TESTING"
-                elif any(k in rec_lower for k in ["architecture", "layer", "dependency", "structure", "module"]):
-                    agent_type = "ARCHITECTURE"
-                
-                findings_data.append({
-                    "agent_type": agent_type,
-                    "severity": f.severity,
-                    "confidence": f.confidence,
-                    "file": f.file,
-                    "line": f.line,
-                    "recommendation": f.recommendation,
-                    "evidence": [ev.model_dump() for ev in f.evidence]
-                })
-            
-            await add_review_findings(session, report.id, findings_data)
+                    # B. Save Findings
+                    findings_data = []
+                    for f in final_review.findings:
+                        agent_type = "SECURITY"
+                        rec_lower = f.recommendation.lower()
+                        if any(k in rec_lower for k in ["test", "coverage", "mock", "assert"]):
+                            agent_type = "TESTING"
+                        elif any(k in rec_lower for k in ["architecture", "layer", "dependency", "structure", "module"]):
+                            agent_type = "ARCHITECTURE"
+                        
+                        findings_data.append({
+                            "agent_type": agent_type,
+                            "severity": f.severity,
+                            "confidence": f.confidence,
+                            "file": f.file,
+                            "line": f.line,
+                            "recommendation": f.recommendation,
+                            "evidence": [ev.model_dump() for ev in f.evidence]
+                        })
+                    
+                    await add_review_findings(session, report.id, findings_data)
 
-            # C. Save Agent Telemetry Executions
-            executions_data = []
-            agents_that_ran = []
-            if state.security_drafts:
-                agents_that_ran.append("SECURITY")
-            if state.architecture_drafts:
-                agents_that_ran.append("ARCHITECTURE")
-            if state.testing_drafts:
-                agents_that_ran.append("TESTING")
-            
-            if agents_that_ran:
-                agents_that_ran.append("CONSENSUS")
-            else:
-                agents_that_ran.append("CONSENSUS")
+                    # C. Save Agent Telemetry Executions
+                    executions_data = []
+                    agents_that_ran = []
+                    if state.security_drafts:
+                        agents_that_ran.append("SECURITY")
+                    if state.architecture_drafts:
+                        agents_that_ran.append("ARCHITECTURE")
+                    if state.testing_drafts:
+                        agents_that_ran.append("TESTING")
+                    
+                    agents_that_ran.append("CONSENSUS")
 
-            node_latency = overall_latency_ms // len(agents_that_ran) if agents_that_ran else overall_latency_ms
+                    node_latency = overall_latency_ms // len(agents_that_ran) if agents_that_ran else overall_latency_ms
 
-            for agent in agents_that_ran:
-                executions_data.append({
-                    "agent_type": agent,
-                    "model": "gemini-1.5-flash",
-                    "provider": "google",
-                    "tokens_input": 0,
-                    "tokens_output": 0,
-                    "latency_ms": node_latency,
-                    "status": "SUCCESS"
-                })
-            
-            await add_agent_executions(session, report.id, executions_data)
+                    for agent in agents_that_ran:
+                        executions_data.append({
+                            "agent_type": agent,
+                            "model": "gemini-2.5-flash",
+                            "provider": "google",
+                            "tokens_input": 0,
+                            "tokens_output": 0,
+                            "latency_ms": node_latency,
+                            "status": "SUCCESS"
+                        })
+                    
+                    await add_agent_executions(session, report.id, executions_data)
 
-            await session.commit()
-            logger.info(f"Review results and executions successfully saved to database for job {job_id}")
-        except Exception as db_err:
-            logger.error(f"Database error saving review for job {job_id}: {db_err}", exc_info=True)
-            await session.rollback()
-            raise
+                    await session.commit()
+                    logger.info(f"Review results and executions successfully saved to database for job {job_id}")
+                except Exception as db_err:
+                    logger.error(f"Database transaction error saving review for job {job_id}: {db_err}", exc_info=True)
+                    await session.rollback()
+        except Exception as conn_err:
+            logger.warning(f"Database connection error for job {job_id}: {conn_err}. Continuing to publish review completed event.")
 
-    # 4. Emit 'engineering.review.completed' Kafka event
+    # 5. Emit 'engineering.review.completed' Kafka event
     findings_count = len(final_review.findings)
     await publish_review_completed(
         job_id=job_id,
@@ -202,18 +211,21 @@ async def handle_feedback_received(payload: dict):
         logger.warning(f"Received feedback event with missing fields: {payload}")
         return
 
-    async with async_session_factory() as session:
-        try:
-            await create_human_feedback(
-                db=session,
-                finding_id=finding_id,
-                user_id=user_id,
-                action=action,
-                comment=comment
-            )
-            await session.commit()
-            logger.info(f"Feedback action {action} logged successfully for finding {finding_id}")
-        except Exception as db_err:
-            logger.error(f"Database error logging feedback for finding {finding_id}: {db_err}", exc_info=True)
-            await session.rollback()
-            raise
+    if async_session_factory is not None:
+        async with async_session_factory() as session:
+            try:
+                await create_human_feedback(
+                    db=session,
+                    finding_id=finding_id,
+                    user_id=user_id,
+                    action=action,
+                    comment=comment
+                )
+                await session.commit()
+                logger.info(f"Feedback action {action} logged successfully for finding {finding_id}")
+            except Exception as db_err:
+                logger.error(f"Database error logging feedback for finding {finding_id}: {db_err}", exc_info=True)
+                await session.rollback()
+                raise
+    else:
+        logger.warning(f"Database not configured; skipping persisting feedback for finding {finding_id}")

@@ -43,3 +43,17 @@ async def get_tool_results(job_id: str) -> Optional[ToolResults]:
     except Exception as e:
         logger.error(f"Error fetching ToolResults from Redis: {e}", exc_info=True)
         raise
+
+async def save_review_results(job_id: str, final_review_dict: dict) -> None:
+    """
+    Saves the final review results to Redis for easy retrieval by downstream services.
+    Key: `review:{job_id}:final`
+    """
+    import json
+    key = f"review:{job_id}:final"
+    try:
+        await redis_client.set(key, json.dumps(final_review_dict), ex=86400)
+        logger.info(f"Saved review results to Redis for key {key}")
+    except Exception as e:
+        logger.error(f"Error saving review results to Redis for key {key}: {e}", exc_info=True)
+

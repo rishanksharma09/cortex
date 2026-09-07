@@ -24,6 +24,10 @@ export class BundlerService {
       return true;
     });
 
+    const filePaths = relevantFiles
+      .map(file => file.to || file.from)
+      .filter(Boolean) as string[];
+
     const cleanedFiles = relevantFiles.map(file => ({
       filename: file.to || file.from,
       additions: file.additions,
@@ -32,10 +36,11 @@ export class BundlerService {
     }));
 
     return {
+      git_diff: diff,
+      files: filePaths,
+      parsedFiles: cleanedFiles,
       metadata,
-      prMetadata,
-      files: cleanedFiles
+      prMetadata
     };
-
   }
 }

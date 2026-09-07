@@ -10,16 +10,24 @@ from ...core.config import settings
 
 logger = logging.getLogger(settings.SERVICE_NAME)
 
-engine = create_async_engine(
-    settings.async_database_url,
-    echo=False,
-    pool_pre_ping=True,
+engine = (
+    create_async_engine(
+        settings.async_database_url,
+        echo=False,
+        pool_pre_ping=True,
+    )
+    if settings.async_database_url
+    else None
 )
 
-async_session_factory = async_sessionmaker(
-    bind=engine,
-    class_=AsyncSession,
-    expire_on_commit=False,
+async_session_factory = (
+    async_sessionmaker(
+        bind=engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+    )
+    if engine
+    else None
 )
 
 Base = declarative_base()

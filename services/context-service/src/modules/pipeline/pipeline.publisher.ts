@@ -1,7 +1,13 @@
 import { producer } from '../../infrastructure/kafka/kafka.client.js';
 import logger from '../../utils/logger.js';
 
-export const publishContextReady = async (payload: { jobId: string; repoId: string; prNumber: number; installationId: number }) => {
+export const publishContextReady = async (payload: {
+  jobId: string;
+  repoId: string;
+  repoFullName: string;
+  prNumber: number;
+  installationId: number;
+}) => {
   try {
     await producer.send({
       topic: 'engineering.context.bundle.ready',

@@ -36,13 +36,17 @@ export class PipelineService {
 
       logger.info({ jobId: payload.jobId }, 'Successfully bundled context');
 
-      const redisKey = `context:bundle:${payload.jobId}`;
-      await redis.setex(redisKey, 86400, JSON.stringify(bundle)); // 24 hours
+      const bundleJson = JSON.stringify(bundle);
+      const redisKey = `bundle:${payload.jobId}:full`;
+      await redis.setex(redisKey, 86400, bundleJson); // 24 hours
+      // Also write to context:bundle:${payload.jobId} for backward compatibility
+      await redis.setex(`context:bundle:${payload.jobId}`, 86400, bundleJson);
       logger.info({ redisKey }, 'Saved context bundle to Redis');
 
       await publishContextReady({
         jobId: payload.jobId,
         repoId: payload.repoId,
+        repoFullName: payload.repoFullName,
         prNumber: payload.prNumber,
         installationId: parseInt(payload.installationId)
       });

@@ -11,20 +11,27 @@ export class ToolPipelineService {
     try {
       logger.info({ jobId: payload.jobId }, 'Tool Service received context ready event. Starting tool execution...');
 
-      const bundleData = await redis.get(`bundle:${payload.jobId}:full`);
+      let bundleData = await redis.get(`bundle:${payload.jobId}:full`);
+      if (!bundleData) {
+        bundleData = await redis.get(`context:bundle:${payload.jobId}`);
+      }
       if (!bundleData) {
         throw new Error(`Context bundle not found in Redis for jobId: ${payload.jobId}`);
       }
 
       const contextBundle = JSON.parse(bundleData);
       logger.info({ jobId: payload.jobId, fileCount: contextBundle.files.length }, 'Successfully fetched ContextBundle from Redis');
-      tmpDir = await DownloaderService.downloadFiles(payload.jobId, payload.repoId, payload.installationId.toString(), payload.prNumber, contextBundle.files);
+      
+      const repoIdentifier = payload.repoFullName || payload.repoId;
+      tmpDir = await DownloaderService.downloadFiles(payload.jobId, repoIdentifier, payload.installationId.toString(), payload.prNumber, contextBundle.files);
 
       logger.info({ jobId: payload.jobId }, 'Tool execution completed successfully!');
 
       const semgrepOutput = await RunnerService.runSemgrep(tmpDir);
 
-      await redis.setex(`tools:results:${payload.jobId}`, 86400, JSON.stringify(semgrepOutput));
+      const semgrepJson = JSON.stringify(semgrepOutput);
+      await redis.setex(`tools:${payload.jobId}`, 86400, semgrepJson);
+      await redis.setex(`tools:results:${payload.jobId}`, 86400, semgrepJson);
 
       await publishToolsCompleted(payload.jobId, payload.repoId, payload.prNumber, payload.installationId);
       logger.info({ jobId: payload.jobId }, 'Tool Service pipeline fully completed!');

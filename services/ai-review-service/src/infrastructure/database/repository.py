@@ -35,7 +35,7 @@ async def create_review_report(
     
     if existing_report:
         logger.info(f"ReviewReport already exists for job {review_job_id}. Deleting existing report to overwrite.")
-        db.delete(existing_report)
+        await db.delete(existing_report)
         await db.flush()  # Enforce deletion cascade before adding the new record
 
     report = ReviewReport(

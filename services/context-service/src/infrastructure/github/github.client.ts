@@ -15,7 +15,7 @@ export const getOctokitForInstallation = async (installationId: number) => {
     });
     return octokit;
   } catch (error) {
-    logger.error('Failed to create authenticated Octokit client', error);
+    logger.error({ err: error }, 'Failed to create authenticated Octokit client');
     throw error;
   }
 };

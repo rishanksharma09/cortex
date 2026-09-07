@@ -5,14 +5,18 @@ import logger from '../../utils/logger.js';
 import { getOctokitForInstallation } from '../../infrastructure/github/github.client.js';
 export class DownloaderService {
   
-  static async downloadFiles(jobId: string, repoId: string,installationId:string, prNumber: number, files: any[]): Promise<string> {
-    logger.info({ jobId, fileCount: files.length }, 'Starting file download for static analysis...');
+  static async downloadFiles(jobId: string, repoIdentifier: string, installationId: string, prNumber: number, files: any[]): Promise<string> {
+    logger.info({ jobId, repoIdentifier, fileCount: files.length }, 'Starting file download for static analysis...');
     
     const tmpDir = path.join(os.tmpdir(), `cortex-tool-service-${jobId}`);
     await fs.mkdir(tmpDir, { recursive: true });
 
     try {
-      const [owner, repo] = repoId.split('/');
+      const parts = repoIdentifier.split('/');
+      if (parts.length !== 2) {
+        throw new Error(`Invalid repository identifier: "${repoIdentifier}". Expected "owner/repo" format.`);
+      }
+      const [owner, repo] = parts;
 
       const octokit = await getOctokitForInstallation(parseInt(installationId));
 
@@ -24,25 +28,26 @@ export class DownloaderService {
       const headSha = pr.head.sha;
 
       for (const file of files) {
-        if (!file.filename) continue;
+        const filename = typeof file === 'string' ? file : file?.filename;
+        if (!filename) continue;
 
         try {
           const { data } = await octokit.rest.repos.getContent({
             owner,
             repo,
-            path: file.filename,
+            path: filename,
             ref: headSha,
             mediaType: {
               format: 'raw', 
             }
           });
 
-          const filePath = path.join(tmpDir, file.filename);
+          const filePath = path.join(tmpDir, filename);
           await fs.mkdir(path.dirname(filePath), { recursive: true });
           await fs.writeFile(filePath, String(data), 'utf8');
           
         } catch (err) {
-          logger.warn({ err, file: file.filename }, 'Could not download file. It might have been deleted.');
+          logger.warn({ err, file: filename }, 'Could not download file. It might have been deleted.');
         }
       }
 
