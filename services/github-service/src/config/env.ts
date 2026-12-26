@@ -4,7 +4,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 const envSchema = z.object({
-  PORT: z.string().default('3000'),
+  PORT: z.string().default('8002'),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   LOG_LEVEL: z.string().default('info'),
   GITHUB_APP_ID: z.string(),
@@ -13,6 +13,7 @@ const envSchema = z.object({
   KAFKA_BROKER_URL: z.string(),
   KAFKA_GROUP_ID: z.string().default('github-service-group'),
   DATABASE_URL: z.string(),
+  AI_REVIEW_SERVICE_URL: z.string().url().default('http://localhost:8007'),
 });
 
 const parseEnv = () => {

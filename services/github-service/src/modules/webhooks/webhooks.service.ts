@@ -2,6 +2,7 @@ import { producer } from '../../infrastructure/kafka/kafka.client.js';
 import logger from '../../utils/logger.js';
 import type { GitHubWebhookPayload } from './webhooks.types.js';
 import { PullRequestsRepository } from '../pull-requests/pull-requests.repository.js';
+import { PipelinePublisher } from '../pipeline/pipeline.publisher.js';
 
 export class WebhooksService {
   
@@ -33,6 +34,17 @@ export class WebhooksService {
       logger.info(`PR #${pull_request.number} closed, updating database.`);
       
       await PullRequestsRepository.markAsClosed(payload);
+
+      if (pull_request.merged) {
+        const mergedSha = pull_request.merge_commit_sha ?? pull_request.head?.sha ?? '';
+        await PipelinePublisher.publishPrMerged({
+          repoId: String(repository.id),
+          repoFullName: repository.full_name,
+          prNumber: pull_request.number,
+          mergedSha,
+          ...(installation?.id !== undefined ? { installationId: String(installation.id) } : {}),
+        });
+      }
     }
   }
 }

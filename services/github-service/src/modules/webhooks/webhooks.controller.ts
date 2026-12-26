@@ -24,12 +24,10 @@ export class WebhooksController {
     hmac.update(rawBody);
     const calculatedSignature = `sha256=${hmac.digest('hex')}`;
 
-    const isValid = crypto.timingSafeEqual(
-      Buffer.from(signature),
-      Buffer.from(calculatedSignature)
-    );
+    const sigBuf = Buffer.from(signature);
+    const calcBuf = Buffer.from(calculatedSignature);
 
-    if (!isValid) {
+    if (sigBuf.length !== calcBuf.length || !crypto.timingSafeEqual(sigBuf, calcBuf)) {
       throw new WebhookSignatureError("Signatures do not match");
     }
   }

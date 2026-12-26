@@ -9,7 +9,7 @@ export function getOctokitForInstallation(installationId: number): Octokit {
     authStrategy: createAppAuth,
     auth: {
       appId: env.GITHUB_APP_ID,
-      privateKey: env.GITHUB_PRIVATE_KEY,
+      privateKey: env.GITHUB_PRIVATE_KEY.replace(/\\n/g, '\n'),
       installationId: installationId,
     },
   });

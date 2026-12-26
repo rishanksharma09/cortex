@@ -15,8 +15,12 @@ services:
     restart: unless-stopped
     environment:
       - NODE_ENV=production
+      - NODE_OPTIONS=--no-network-family-autoselection --dns-result-order=ipv4first
     env_file:
       - ./services/auth-service/.env
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     networks:
       - cortex
 
@@ -56,11 +60,16 @@ services:
     environment:
       - NODE_ENV=production
       - KAFKA_BROKER_URL=kafka:9092
+      - AI_REVIEW_SERVICE_URL=http://ai-review-service:8007
+      - NODE_OPTIONS=--no-network-family-autoselection --dns-result-order=ipv4first
     volumes:
       - ./shared:/app/shared
     restart: unless-stopped
     env_file:
       - ./services/github-service/.env
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     networks:
       - cortex
 
@@ -74,11 +83,15 @@ services:
     environment:
       - NODE_ENV=production
       - KAFKA_BROKERS=kafka:9092
+      - NODE_OPTIONS=--no-network-family-autoselection --dns-result-order=ipv4first
     volumes:
       - ./shared:/app/shared
     restart: unless-stopped
     env_file:
       - ./services/workflow-service/.env
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     networks:
       - cortex
 
@@ -97,6 +110,9 @@ services:
     restart: unless-stopped
     env_file:
       - ./services/ai-review-service/.env
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     networks:
       - cortex
 
@@ -109,6 +125,7 @@ services:
       - "8004:8004"
     environment:
       - NODE_ENV=production
+      - PORT=8004
       - KAFKA_BROKERS=kafka:9092
       - REDIS_URL=redis://cortex-redis:6379
     volumes:
@@ -128,6 +145,7 @@ services:
       - "8005:8005"
     environment:
       - NODE_ENV=production
+      - PORT=8005
       - KAFKA_BROKERS=kafka:9092
       - REDIS_URL=redis://cortex-redis:6379
     volumes:

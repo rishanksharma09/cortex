@@ -5,6 +5,7 @@ export interface GitHubWebhookPayload {
     number: number;
     state: string;
     merged: boolean;
+    merge_commit_sha?: string | null;
     title: string;
     user: { login: string };
     head: { ref: string; sha: string };

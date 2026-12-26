@@ -30,8 +30,11 @@ export async function connectKafka() {
         await admin.createTopics({
             topics: [
                 { topic: 'engineering.pr.opened' },
+                { topic: 'engineering.pr.merged' },
                 { topic: 'engineering.installation.created' },
                 { topic: 'engineering.repository.connected' },
+                { topic: 'engineering.review.completed' },
+                { topic: 'engineering.review.published' },
                 { topic: 'engineering.feedback.received' }
             ]
         });

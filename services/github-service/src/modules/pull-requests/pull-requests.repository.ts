@@ -37,6 +37,17 @@ export class PullRequestsRepository {
   }
 
   
+  static async findByRepoAndNumber(repoId: bigint, prNumber: number) {
+    return await prisma.pullRequest.findUnique({
+      where: {
+        repo_id_pr_number: {
+          repo_id: repoId,
+          pr_number: prNumber,
+        },
+      },
+    });
+  }
+
   static async markAsClosed(payload: GitHubWebhookPayload) {
     const { pull_request, repository } = payload;
     
