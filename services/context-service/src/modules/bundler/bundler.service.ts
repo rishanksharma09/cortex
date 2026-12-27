@@ -1,11 +1,17 @@
 import logger from '../../utils/logger.js';
 import parseDiff from 'parse-diff';
 import { IGNORED_EXTENSIONS } from './bundler.contstants.js';
+import type { MemoryBundle } from '../memory/memory.service.js';
 import path from 'path';
 
 
 export class BundlerService {
-  static async createBundle(diff: string, prMetadata: { prDescription: string; relatedIssues: any[] }, metadata: any) {
+  static async createBundle(
+    diff: string,
+    prMetadata: { prDescription: string; relatedIssues: any[] },
+    metadata: any,
+    memoryBundle?: MemoryBundle
+  ) {
     logger.info('Creating context bundle from diff...');
     const parsedFiles = parseDiff(diff);
 
@@ -40,7 +46,8 @@ export class BundlerService {
       files: filePaths,
       parsedFiles: cleanedFiles,
       metadata,
-      prMetadata
+      prMetadata,
+      memory_bundle: memoryBundle ?? { docs: [], degraded: false }
     };
   }
 }

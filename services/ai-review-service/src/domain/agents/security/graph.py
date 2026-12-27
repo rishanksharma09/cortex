@@ -2,6 +2,7 @@ import json
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.prompts import ChatPromptTemplate
 from ...schemas import AgentState, ReviewFinding
+from ..base import format_memory_context
 from .prompts import SECURITY_SYSTEM_PROMPT
 from ....infrastructure.llm.client import get_llm
 
@@ -28,11 +29,13 @@ def run_security_agent(state: AgentState) -> dict:
 
     semgrep_json_string = json.dumps(state.tool_results.model_dump(), indent=2)
     git_diff_string = state.context_bundle.git_diff
+    memory_context_string = format_memory_context(state.context_bundle.memory_bundle)
 
     print("--> [Security Agent] Calling LLM...")
     response_findings = chain.invoke({
         "git_diff": git_diff_string,
-        "semgrep_json": semgrep_json_string
+        "semgrep_json": semgrep_json_string,
+        "memory_context": memory_context_string
     })
 
     drafts = [finding.model_dump() for finding in response_findings.root]

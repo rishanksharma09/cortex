@@ -5,6 +5,24 @@ from pydantic import BaseModel, Field
 # INPUT SCHEMAS (Data read from Redis)
 # ---------------------------------------------------------
 
+class MemoryDoc(BaseModel):
+    """A single repository doc/ADR chunk returned by indexing-service."""
+    id: str = ""
+    score: float = 0.0
+    path: str
+    heading: str = ""
+    kind: str = "docs"
+    sha: str = ""
+    text: str
+
+
+class MemoryBundle(BaseModel):
+    """RAG memory attached by context-service from indexing-service."""
+    docs: List[MemoryDoc] = Field(default_factory=list)
+    degraded: bool = False
+    reason: Optional[str] = None
+
+
 class ContextBundle(BaseModel):
     """
     Data fetched from Redis: `bundle:{jobId}:full`
@@ -12,6 +30,10 @@ class ContextBundle(BaseModel):
     """
     files: List[str] = Field(default_factory=list, description="List of files changed in the PR")
     git_diff: str = Field(default="", description="The raw git diff of the PR")
+    memory_bundle: Optional[MemoryBundle] = Field(
+        default=None,
+        description="Optional repository documentation/ADR memory retrieved via RAG"
+    )
 
 class SemgrepFindingExtra(BaseModel):
     message: str

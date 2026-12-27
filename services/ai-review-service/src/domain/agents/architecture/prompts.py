@@ -8,6 +8,7 @@ RULES:
 3. Ignore code style, formatting, minor logic bugs, and security issues.
 4. You must output your findings strictly matching the requested JSON schema.
 5. You MUST provide concrete evidence (e.g., file path, line number, and explanation of the structural flaw) for every finding.
+6. Check the diff against the provided REPOSITORY DOCS & ADRS. If a change violates a documented architectural rule or ADR, flag it and include an evidence entry with `type: "REPO_DOC"` citing the exact document path and section heading.
 
 Here is the data for this review job:
 GIT DIFF:
@@ -15,4 +16,7 @@ GIT DIFF:
 
 CHANGED FILES:
 {changed_files}
+
+REPOSITORY DOCS & ADRS:
+{memory_context}
 """

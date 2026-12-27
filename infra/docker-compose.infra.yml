@@ -2,8 +2,8 @@
 # Cortex — Infrastructure Docker Compose
 # =============================================================================
 # Starts local infrastructure only.
-# PostgreSQL, Neo4j, and Qdrant are HOSTED (Neon / AuraDB / Qdrant Cloud).
-# This file starts only services that run locally.
+# PostgreSQL and Neo4j are HOSTED (Neon / AuraDB).
+# Redis, Kafka, Qdrant, and observability run locally.
 #
 # Usage:
 #   docker compose -f infra/docker-compose.infra.yml up -d
@@ -103,6 +103,23 @@ services:
       - cortex
 
   # ---------------------------------------------------------------------------
+  # Qdrant — Vector database for docs, PR summaries, and incident memory
+  # REST/Dashboard at: http://localhost:6333/dashboard
+  # gRPC at: localhost:6334
+  # ---------------------------------------------------------------------------
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: cortex-qdrant
+    restart: unless-stopped
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - cortex
+
+  # ---------------------------------------------------------------------------
   # Jaeger — Distributed tracing (view end-to-end PR review traces)
   # UI at: http://localhost:16686
   # OTLP gRPC endpoint: localhost:4317 (used by OpenTelemetry SDK)
@@ -188,6 +205,8 @@ volumes:
   redis_data:
     driver: local
   kafka_data:
+    driver: local
+  qdrant_data:
     driver: local
   prometheus_data:
     driver: local

@@ -10,6 +10,7 @@ const envSchema = z.object({
   REDIS_URL: z.string().default('redis://localhost:6379'),
   GITHUB_APP_ID: z.string(),
   GITHUB_PRIVATE_KEY: z.string(),
+  INDEXING_SERVICE_URL: z.string().url().default('http://localhost:8006'),
 });
 
 const _env = envSchema.safeParse(process.env);

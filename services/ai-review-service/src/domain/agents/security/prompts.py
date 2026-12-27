@@ -8,6 +8,7 @@ RULES:
 3. If Semgrep found nothing, you must still read the Git Diff to check for obvious security flaws that Semgrep missed.
 4. You must output your findings strictly matching the requested JSON schema.
 5. You MUST provide concrete evidence (e.g. file path, line number, and explanation) for every finding.
+6. Check the diff against the provided REPOSITORY DOCS & ADRS. If a change violates a documented security rule, include an evidence entry with `type: "REPO_DOC"` citing the exact document path and section heading.
 
 Here is the data for this review job:
 GIT DIFF:
@@ -15,4 +16,7 @@ GIT DIFF:
 
 SEMGREP FINDINGS:
 {semgrep_json}
+
+REPOSITORY DOCS & ADRS:
+{memory_context}
 """

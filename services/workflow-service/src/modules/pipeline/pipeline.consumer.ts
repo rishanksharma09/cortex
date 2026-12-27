@@ -13,7 +13,7 @@ export const startPipelineConsumer = async () => {
   try {
     const topics = [
       'engineering.repository.connected',
-      // 'engineering.repository.indexed',
+      'engineering.repository.indexed',
       'engineering.pr.opened',
       'engineering.context.bundle.ready',
       'engineering.tools.completed',

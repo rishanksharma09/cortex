@@ -1,5 +1,6 @@
 from langchain_core.prompts import ChatPromptTemplate
 from ...schemas import AgentState, ReviewFinding
+from ..base import format_memory_context
 from .prompts import TESTING_SYSTEM_PROMPT
 from ....infrastructure.llm.client import get_llm
 
@@ -24,11 +25,13 @@ def run_testing_agent(state: AgentState) -> dict:
 
     git_diff_string = state.context_bundle.git_diff
     changed_files_string = ", ".join(state.context_bundle.files)
+    memory_context_string = format_memory_context(state.context_bundle.memory_bundle)
 
     print("--> [Testing Agent] Calling LLM...")
     response_findings = chain.invoke({
         "git_diff": git_diff_string,
-        "changed_files": changed_files_string
+        "changed_files": changed_files_string,
+        "memory_context": memory_context_string
     })
 
     drafts = [finding.model_dump() for finding in response_findings.root]

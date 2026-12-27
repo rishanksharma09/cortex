@@ -128,6 +128,7 @@ services:
       - PORT=8004
       - KAFKA_BROKERS=kafka:9092
       - REDIS_URL=redis://cortex-redis:6379
+      - INDEXING_SERVICE_URL=http://indexing-service:8006
     volumes:
       - ./shared:/app/shared
     restart: unless-stopped
@@ -153,6 +154,26 @@ services:
     restart: unless-stopped
     env_file:
       - ./services/tool-service/.env
+    networks:
+      - cortex
+
+  indexing-service:
+    build:
+      context: ./services/indexing-service
+      dockerfile: Dockerfile
+    container_name: cortex-indexing-service
+    ports:
+      - "8006:8006"
+    environment:
+      - KAFKA_BROKERS=kafka:9092
+      - QDRANT_URL=http://cortex-qdrant:6333
+    restart: unless-stopped
+    env_file:
+      - path: ./services/indexing-service/.env
+        required: false
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     networks:
       - cortex
 

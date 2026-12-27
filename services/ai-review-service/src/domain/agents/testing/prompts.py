@@ -9,6 +9,7 @@ RULES:
 4. Ignore architectural design, styling, and security issues.
 5. You must output your findings strictly matching the requested JSON schema.
 6. You MUST provide concrete evidence (e.g., file path, line number, and explanation of the testing gap) for every finding.
+7. Check the diff against the provided REPOSITORY DOCS & ADRS. If a change violates a documented testing rule, include an evidence entry with `type: "REPO_DOC"` citing the exact document path and section heading.
 
 Here is the data for this review job:
 GIT DIFF:
@@ -16,4 +17,7 @@ GIT DIFF:
 
 CHANGED FILES:
 {changed_files}
+
+REPOSITORY DOCS & ADRS:
+{memory_context}
 """
