@@ -52,7 +52,7 @@ export const userRepository = {
   },
 
   revokeRefreshToken: async (tokenHash: string) => {
-    return prisma.refreshToken.update({
+    return prisma.refreshToken.updateMany({
       where: { tokenHash },
       data: { isRevoked: true },
     });

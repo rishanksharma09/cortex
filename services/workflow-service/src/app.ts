@@ -24,8 +24,11 @@ app.get('/health', (req, res) => {
 });
 
 import jobsRouter from './modules/jobs/jobs.routes.js';
+import { JobsController } from './modules/jobs/jobs.controller.js';
 
 app.use('/api/v1/jobs', jobsRouter);
+app.get('/api/v1/repositories', JobsController.getRepositories);
+app.get('/api/v1/repositories/:repoId', JobsController.getRepositoryById);
 
 // Global Error Handler must be the last middleware
 app.use(errorHandler);

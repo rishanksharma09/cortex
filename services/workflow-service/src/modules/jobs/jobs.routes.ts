@@ -7,4 +7,6 @@ router.get('/', JobsController.getJobs);
 
 router.get('/:id', JobsController.getJobById);
 
+router.post('/:id/retry', JobsController.retryJob);
+
 export default router;

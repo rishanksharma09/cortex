@@ -38,6 +38,11 @@ services:
       - AUTH_SERVICE_GRPC_URL=auth-service:9001
       - AUTH_SERVICE_HTTP_URL=http://auth-service:8001
       - GITHUB_SERVICE_HTTP_URL=http://github-service:8002
+      - WORKFLOW_SERVICE_HTTP_URL=http://workflow-service:8003
+      - CONTEXT_SERVICE_HTTP_URL=http://context-service:8004
+      - TOOL_SERVICE_HTTP_URL=http://tool-service:8005
+      - INDEXING_SERVICE_URL=http://indexing-service:8006
+      - AI_REVIEW_SERVICE_URL=http://ai-review-service:8007
     volumes:
       # Mount shared proto files so gRPC can read them at runtime
       - ./shared:/app/shared

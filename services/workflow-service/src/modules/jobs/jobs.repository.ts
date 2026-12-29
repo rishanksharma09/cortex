@@ -1,7 +1,80 @@
 import { prisma } from '../../infrastructure/db/prisma.client.js';
-import { GetJobsQuery } from './jobs.schemas.js';
+import { GetJobsQuery, GetRepositoriesQuery } from './jobs.schemas.js';
 
 export class JobsRepository {
+  static async findRepositories(query: GetRepositoriesQuery) {
+    const where: any = {};
+    if (query.installationId !== undefined) where.installationId = query.installationId;
+
+    const repos = await prisma.repository.findMany({
+      where,
+      orderBy: { fullName: 'asc' },
+      include: {
+        _count: { select: { reviewJobs: true } },
+        reviewJobs: {
+          take: 1,
+          orderBy: { startedAt: 'desc' },
+          select: {
+            id: true,
+            prNumber: true,
+            status: true,
+            startedAt: true,
+            updatedAt: true,
+          },
+        },
+      },
+    });
+
+    return repos.map((repo) => ({
+      id: repo.id.toString(),
+      fullName: repo.fullName,
+      installationId: repo.installationId.toString(),
+      indexingStatus: repo.indexingStatus,
+      totalReviews: repo._count.reviewJobs,
+      latestJob: repo.reviewJobs[0] ?? null,
+    }));
+  }
+
+  static async findRepositoryById(repoId: bigint) {
+    const repo = await prisma.repository.findUnique({
+      where: { id: repoId },
+      include: {
+        _count: { select: { reviewJobs: true } },
+      },
+    });
+    if (!repo) return null;
+
+    return {
+      id: repo.id.toString(),
+      fullName: repo.fullName,
+      installationId: repo.installationId.toString(),
+      indexingStatus: repo.indexingStatus,
+      totalReviews: repo._count.reviewJobs,
+    };
+  }
+
+  static async resetJobForRetry(id: string) {
+    const updated = await prisma.reviewJob.update({
+      where: { id },
+      data: {
+        status: 'CREATED',
+        failReason: null,
+      },
+      include: { repository: true },
+    });
+
+    return {
+      ...updated,
+      repoId: updated.repoId.toString(),
+      installationId: updated.installationId.toString(),
+      repository: {
+        ...updated.repository,
+        id: updated.repository.id.toString(),
+        installationId: updated.repository.installationId.toString(),
+      },
+    };
+  }
+
   static async findJobs(query: GetJobsQuery) {
     const skip = (query.page - 1) * query.limit;
 
