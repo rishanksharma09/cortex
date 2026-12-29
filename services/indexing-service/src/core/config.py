@@ -26,6 +26,13 @@ class Settings(BaseSettings):
     QDRANT_DOCS_COLLECTION: str = "repository_documents"
     QDRANT_TIMEOUT_SECONDS: float = 15.0
 
+    # Neo4j configuration (AST dependency graph)
+    NEO4J_URI: str = ""
+    NEO4J_USER: str = "neo4j"
+    NEO4J_PASSWORD: str = ""
+    NEO4J_DATABASE: str = "neo4j"
+    NEO4J_TIMEOUT_SECONDS: float = 10.0
+
     # Repository cloning & chunking limits
     CLONE_BASE_DIR: str = "/tmp/cortex-repos"
     CLONE_TIMEOUT_SECONDS: int = 120
@@ -33,6 +40,9 @@ class Settings(BaseSettings):
     MAX_CHUNK_CHARS: int = 2400
     CHUNK_OVERLAP_CHARS: int = 250
     MAX_CHUNKS_PER_REPO: int = 500
+    MAX_CODE_FILES_PER_REPO: int = 1000
+    MAX_SYMBOLS_PER_FILE: int = 50
+    MAX_GRAPH_RESULTS: int = 25
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -52,6 +62,10 @@ class Settings(BaseSettings):
     @property
     def is_qdrant_configured(self) -> bool:
         return bool(self.QDRANT_URL.strip())
+
+    @property
+    def is_neo4j_configured(self) -> bool:
+        return bool(self.NEO4J_URI.strip() and self.NEO4J_USER.strip() and self.NEO4J_PASSWORD.strip())
 
 
 settings = Settings()

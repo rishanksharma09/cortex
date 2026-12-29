@@ -17,6 +17,35 @@ class DocumentChunk(BaseModel):
     text: str
 
 
+class ParsedFile(BaseModel):
+    """File-level metadata extracted from AST parsing (no raw source stored)."""
+
+    repository_id: str
+    path: str
+    language: Literal["python", "typescript", "javascript"]
+    is_test: bool = False
+    symbols: List[str] = Field(default_factory=list)
+    sha: str
+
+
+class ImportEdge(BaseModel):
+    """Directed internal file dependency: source imports target."""
+
+    source: str
+    target: str
+
+
+class GraphContext(BaseModel):
+    """Blast radius and dependency graph context for changed PR files."""
+
+    impactedFiles: List[str] = Field(default_factory=list)
+    totalImpactedCount: int = 0
+    dependencies: List[str] = Field(default_factory=list)
+    relatedTests: List[str] = Field(default_factory=list)
+    degraded: bool = False
+    reason: Optional[str] = None
+
+
 class RepositoryConnectedEvent(BaseModel):
     """Matches payload published by github-service to 'engineering.repository.connected'."""
 
@@ -77,15 +106,22 @@ class IndexResult(BaseModel):
     filesProcessed: int = 0
     chunksIndexed: int = 0
     staleDeleted: int = 0
+    codeFilesIndexed: int = 0
+    importEdgesIndexed: int = 0
+    staleFilesDeleted: int = 0
+    graphDegraded: bool = False
+    graphError: Optional[str] = None
     error: Optional[str] = None
 
 
 class MemoryQueryRequest(BaseModel):
-    """Semantic search request for RAG retrieval (used by context-service in Phase 3)."""
+    """Semantic search + dependency graph request for RAG retrieval (used by context-service)."""
 
     repoId: str = Field(..., description="GitHub repository numeric ID to scope search to")
     queryText: str = Field(..., min_length=1, max_length=8000)
+    changedFiles: List[str] = Field(default_factory=list, description="PR changed file paths for graph lookup")
     limit: int = Field(default=6, ge=1, le=20)
+    graphLimit: int = Field(default=25, ge=1, le=50)
     scoreThreshold: float = Field(default=0.35, ge=0.0, le=1.0)
     kinds: Optional[List[DocKind]] = Field(default=None)
 
@@ -115,6 +151,7 @@ class MemoryQueryResponse(BaseModel):
 
     repoId: str
     docs: List[MemoryDocResult] = Field(default_factory=list)
+    graph: GraphContext = Field(default_factory=GraphContext)
     degraded: bool = False
     reason: Optional[str] = None
 

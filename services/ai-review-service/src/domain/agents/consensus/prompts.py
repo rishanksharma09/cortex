@@ -9,7 +9,7 @@ RULES:
 4. **Compute Risk Score**: Assign a single overall risk score for the Pull Request between 0 (perfect, no issues) and 100 (highly critical security flaws or severely broken architecture/tests).
 5. **Actionable recommendations**: Make sure all recommendation texts are practical, specific, and directly helpful to the developer.
 6. You must output the final review strictly conforming to the requested FinalReview JSON schema.
-7. Preserve any `REPO_DOC` evidence citations (document paths and headings) when merging or ranking findings.
+7. Preserve any `REPO_DOC` and `DEPENDENCY_GRAPH` evidence citations (document paths, headings, and impacted caller files) when merging or ranking findings.
 
 Here is the data collected from the specialized agents:
 

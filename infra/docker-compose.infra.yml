@@ -2,8 +2,8 @@
 # Cortex — Infrastructure Docker Compose
 # =============================================================================
 # Starts local infrastructure only.
-# PostgreSQL and Neo4j are HOSTED (Neon / AuraDB).
-# Redis, Kafka, Qdrant, and observability run locally.
+# PostgreSQL is HOSTED (Neon).
+# Redis, Kafka, Qdrant, Neo4j, and observability run locally.
 #
 # Usage:
 #   docker compose -f infra/docker-compose.infra.yml up -d
@@ -120,6 +120,29 @@ services:
       - cortex
 
   # ---------------------------------------------------------------------------
+  # Neo4j — Graph database for AST file dependencies and blast radius
+  # Browser UI at: http://localhost:7474  (login: neo4j / cortex)
+  # Bolt URI: bolt://localhost:7687
+  # ---------------------------------------------------------------------------
+  neo4j:
+    image: neo4j:5-community
+    container_name: cortex-neo4j
+    restart: unless-stopped
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    environment:
+      - NEO4J_AUTH=neo4j/cortex
+      - NEO4J_dbms_security_auth__minimum__password__length=6
+      - NEO4J_server_memory_heap_initial__size=256m
+      - NEO4J_server_memory_heap_max__size=512m
+      - NEO4J_server_memory_pagecache_size=256m
+    volumes:
+      - neo4j_data:/data
+    networks:
+      - cortex
+
+  # ---------------------------------------------------------------------------
   # Jaeger — Distributed tracing (view end-to-end PR review traces)
   # UI at: http://localhost:16686
   # OTLP gRPC endpoint: localhost:4317 (used by OpenTelemetry SDK)
@@ -207,6 +230,8 @@ volumes:
   kafka_data:
     driver: local
   qdrant_data:
+    driver: local
+  neo4j_data:
     driver: local
   prometheus_data:
     driver: local

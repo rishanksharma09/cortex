@@ -16,9 +16,28 @@ class MemoryDoc(BaseModel):
     text: str
 
 
+class GraphContext(BaseModel):
+    """AST dependency graph context (blast radius, deps, related tests) from Neo4j."""
+    impactedFiles: List[str] = Field(default_factory=list)
+    totalImpactedCount: int = 0
+    dependencies: List[str] = Field(default_factory=list)
+    relatedTests: List[str] = Field(default_factory=list)
+    degraded: bool = False
+    reason: Optional[str] = None
+
+
+class ImpactedFileCode(BaseModel):
+    """Live source code for an impacted caller file fetched by context-service."""
+    path: str
+    content: str
+    truncated: bool = False
+
+
 class MemoryBundle(BaseModel):
-    """RAG memory attached by context-service from indexing-service."""
+    """RAG memory + AST dependency graph attached by context-service."""
     docs: List[MemoryDoc] = Field(default_factory=list)
+    graph: Optional[GraphContext] = None
+    impacted_files_code: List[ImpactedFileCode] = Field(default_factory=list)
     degraded: bool = False
     reason: Optional[str] = None
 

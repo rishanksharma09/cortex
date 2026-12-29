@@ -1,5 +1,6 @@
 import { env } from '../../config/env.js';
 import logger from '../../utils/logger.js';
+import type { ImpactedFileCode } from '../github-fetcher/fetcher.service.js';
 
 export interface MemoryDoc {
   id: string;
@@ -11,8 +12,19 @@ export interface MemoryDoc {
   text: string;
 }
 
+export interface GraphContext {
+  impactedFiles: string[];
+  totalImpactedCount: number;
+  dependencies: string[];
+  relatedTests: string[];
+  degraded: boolean;
+  reason?: string;
+}
+
 export interface MemoryBundle {
   docs: MemoryDoc[];
+  graph?: GraphContext;
+  impacted_files_code?: ImpactedFileCode[];
   degraded: boolean;
   reason?: string;
 }
@@ -29,6 +41,17 @@ const MEMORY_TIMEOUT_MS = 8_000;
 const MAX_QUERY_CHARS = 6_000;
 const MAX_DIFF_SNIPPET_CHARS = 3_500;
 const MAX_DESCRIPTION_CHARS = 1_000;
+
+function emptyGraph(degraded: boolean, reason?: string): GraphContext {
+  return {
+    impactedFiles: [],
+    totalImpactedCount: 0,
+    dependencies: [],
+    relatedTests: [],
+    degraded,
+    ...(reason !== undefined ? { reason } : {}),
+  };
+}
 
 function buildQueryText(params: RetrieveMemoryParams): string {
   const parts: string[] = [`Repository: ${params.repoFullName}`];
@@ -52,8 +75,8 @@ function buildQueryText(params: RetrieveMemoryParams): string {
 
 export class MemoryService {
   /**
-   * Queries indexing-service for relevant repository docs/ADRs.
-   * Always degrades gracefully to an empty bundle so PR reviews are never blocked.
+   * Queries indexing-service for relevant repository docs/ADRs (Qdrant) and
+   * AST dependency graph blast radius (Neo4j). Always degrades gracefully.
    */
   static async retrieveMemory(params: RetrieveMemoryParams): Promise<MemoryBundle> {
     const queryText = buildQueryText(params);
@@ -70,7 +93,9 @@ export class MemoryService {
         body: JSON.stringify({
           repoId: String(params.repoId),
           queryText,
+          changedFiles: params.changedFiles,
           limit: 6,
+          graphLimit: 25,
           scoreThreshold: 0.35,
         }),
         signal: AbortSignal.timeout(MEMORY_TIMEOUT_MS),
@@ -79,35 +104,67 @@ export class MemoryService {
       if (!response.ok) {
         logger.warn(
           { repoId: params.repoId, status: response.status, url },
-          'Memory query returned non-OK status; continuing without RAG docs'
+          'Memory query returned non-OK status; continuing without RAG memory'
         );
-        return { docs: [], degraded: true, reason: `HTTP ${response.status}` };
+        return {
+          docs: [],
+          graph: emptyGraph(true, `HTTP ${response.status}`),
+          degraded: true,
+          reason: `HTTP ${response.status}`,
+        };
       }
 
       const data = (await response.json()) as {
         docs?: MemoryDoc[];
+        graph?: Partial<GraphContext>;
         degraded?: boolean;
         reason?: string | null;
       };
 
       const docs = Array.isArray(data.docs) ? data.docs : [];
+      const rawGraph = data.graph;
+      const graph: GraphContext = rawGraph
+        ? {
+            impactedFiles: Array.isArray(rawGraph.impactedFiles) ? rawGraph.impactedFiles : [],
+            totalImpactedCount: typeof rawGraph.totalImpactedCount === 'number' ? rawGraph.totalImpactedCount : 0,
+            dependencies: Array.isArray(rawGraph.dependencies) ? rawGraph.dependencies : [],
+            relatedTests: Array.isArray(rawGraph.relatedTests) ? rawGraph.relatedTests : [],
+            degraded: Boolean(rawGraph.degraded),
+            ...(typeof rawGraph.reason === 'string' ? { reason: rawGraph.reason } : {}),
+          }
+        : emptyGraph(false);
+
       const degraded = Boolean(data.degraded);
       const reason = typeof data.reason === 'string' ? data.reason : undefined;
 
       logger.info(
-        { repoId: params.repoId, docCount: docs.length, degraded },
+        {
+          repoId: params.repoId,
+          docCount: docs.length,
+          impactedFiles: graph.impactedFiles.length,
+          dependencies: graph.dependencies.length,
+          relatedTests: graph.relatedTests.length,
+          docsDegraded: degraded,
+          graphDegraded: graph.degraded,
+        },
         'Retrieved repository memory from indexing-service'
       );
 
-      return reason !== undefined ? { docs, degraded, reason } : { docs, degraded };
+      return reason !== undefined
+        ? { docs, graph, degraded, reason }
+        : { docs, graph, degraded };
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       logger.warn(
         { repoId: params.repoId, url, err: reason },
         'Failed to query indexing-service memory; continuing in degraded mode'
       );
-      return { docs: [], degraded: true, reason };
+      return {
+        docs: [],
+        graph: emptyGraph(true, reason),
+        degraded: true,
+        reason,
+      };
     }
   }
 }
-

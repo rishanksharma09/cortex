@@ -167,6 +167,9 @@ services:
     environment:
       - KAFKA_BROKERS=kafka:9092
       - QDRANT_URL=http://cortex-qdrant:6333
+      - NEO4J_URI=bolt://cortex-neo4j:7687
+      - NEO4J_USER=neo4j
+      - NEO4J_PASSWORD=cortex
     restart: unless-stopped
     env_file:
       - path: ./services/indexing-service/.env

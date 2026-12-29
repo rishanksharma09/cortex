@@ -34,7 +34,7 @@ export class PipelineService {
         prNumber: payload.prNumber
       });
 
-      // Query repository Docs RAG memory (never blocks/fails the pipeline if degraded).
+      // Query Docs RAG (Qdrant) + AST dependency graph (Neo4j) memory.
       const memoryBundle = await MemoryService.retrieveMemory({
         repoId: payload.repoId,
         repoFullName: payload.repoFullName,
@@ -43,13 +43,39 @@ export class PipelineService {
         rawDiff,
       });
 
+      // Fetch live code for top impacted caller files identified by Neo4j so AI agents
+      // can verify real cross-file breaking changes without storing code in Neo4j.
+      const changedSet = new Set(preliminaryBundle.files.map(f => f.replace(/\\/g, '/').replace(/^\.\//, '')));
+      const callerCandidates = (memoryBundle.graph?.impactedFiles ?? []).filter(
+        f => !changedSet.has(f.replace(/\\/g, '/').replace(/^\.\//, ''))
+      );
+
+      const impactedFilesCode = callerCandidates.length > 0
+        ? await GitHubFetcherService.fetchFileContents(
+            parseInt(payload.installationId, 10),
+            payload.repoFullName,
+            callerCandidates,
+            prMetadata.headSha || undefined
+          )
+        : [];
+
       const bundle = {
         ...preliminaryBundle,
-        memory_bundle: memoryBundle,
+        memory_bundle: {
+          ...memoryBundle,
+          impacted_files_code: impactedFilesCode,
+        },
       };
 
       logger.info(
-        { jobId: payload.jobId, memoryDocs: memoryBundle.docs.length, memoryDegraded: memoryBundle.degraded },
+        {
+          jobId: payload.jobId,
+          memoryDocs: memoryBundle.docs.length,
+          impactedFiles: memoryBundle.graph?.impactedFiles.length ?? 0,
+          callerFilesFetched: impactedFilesCode.length,
+          memoryDegraded: memoryBundle.degraded,
+          graphDegraded: memoryBundle.graph?.degraded ?? false,
+        },
         'Successfully bundled context'
       );
 
