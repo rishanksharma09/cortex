@@ -4,7 +4,7 @@ from typing import List, Optional, Tuple
 from qdrant_client import AsyncQdrantClient, models
 from src.core.config import settings
 from src.core.exceptions import VectorStoreError
-from src.domain.schemas import DocKind, DocumentChunk, MemoryDocResult
+from src.domain.schemas import DocKind, DocumentChunk, MemoryDocResult, PrSummaryResult
 
 logger = logging.getLogger(settings.SERVICE_NAME)
 
@@ -15,6 +15,11 @@ _UPSERT_BATCH_SIZE = 100
 def build_point_id(repository_id: str, path: str, chunk_index: int) -> str:
     """Generates a deterministic UUID5 so re-indexing overwrites existing points."""
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"cortex:{repository_id}:{path}:{chunk_index}"))
+
+
+def build_pr_point_id(repository_id: str, pr_number: int) -> str:
+    """Generates a deterministic UUID5 for a merged PR summary."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"cortex:pr:{repository_id}:{pr_number}"))
 
 
 def get_qdrant_client() -> AsyncQdrantClient:
@@ -39,46 +44,61 @@ async def close_qdrant_client() -> None:
         _client = None
 
 
+async def _ensure_single_collection(
+    client: AsyncQdrantClient,
+    name: str,
+    keyword_fields: Tuple[str, ...],
+) -> None:
+    exists = await client.collection_exists(collection_name=name)
+    if not exists:
+        logger.info(
+            "Creating Qdrant collection '%s' (size=%d, distance=Cosine)",
+            name,
+            settings.EMBEDDING_DIMENSION,
+        )
+        await client.create_collection(
+            collection_name=name,
+            vectors_config=models.VectorParams(
+                size=settings.EMBEDDING_DIMENSION,
+                distance=models.Distance.COSINE,
+            ),
+        )
+
+    # Qdrant Cloud requires keyword payload indexes before filtering on these fields.
+    for field in keyword_fields:
+        try:
+            await client.create_payload_index(
+                collection_name=name,
+                field_name=field,
+                field_schema=models.PayloadSchemaType.KEYWORD,
+            )
+        except Exception as exc:
+            logger.debug("Payload index '%s' on '%s' check: %s", field, name, exc)
+
+
 async def ensure_collection() -> None:
     """
-    Ensures the repository_documents collection exists with the expected cosine vector
-    config AND creates payload indexes required by Qdrant Cloud for filtered queries.
+    Ensures repository_documents and pull_request_summaries collections exist
+    with cosine vectors and payload indexes required for filtered queries.
     """
     if not settings.is_qdrant_configured:
         logger.warning("QDRANT_URL is not configured; skipping Qdrant collection initialization")
         return
 
     client = get_qdrant_client()
-    name = settings.QDRANT_DOCS_COLLECTION
-
     try:
-        exists = await client.collection_exists(collection_name=name)
-        if not exists:
-            logger.info(
-                "Creating Qdrant collection '%s' (size=%d, distance=Cosine)",
-                name,
-                settings.EMBEDDING_DIMENSION,
-            )
-            await client.create_collection(
-                collection_name=name,
-                vectors_config=models.VectorParams(
-                    size=settings.EMBEDDING_DIMENSION,
-                    distance=models.Distance.COSINE,
-                ),
-            )
-
-        # Qdrant Cloud requires keyword payload indexes before filtering on these fields.
-        for field in ("repositoryId", "kind"):
-            try:
-                await client.create_payload_index(
-                    collection_name=name,
-                    field_name=field,
-                    field_schema=models.PayloadSchemaType.KEYWORD,
-                )
-            except Exception as exc:
-                logger.debug("Payload index '%s' on '%s' check: %s", field, name, exc)
+        await _ensure_single_collection(
+            client,
+            settings.QDRANT_DOCS_COLLECTION,
+            ("repositoryId", "kind"),
+        )
+        await _ensure_single_collection(
+            client,
+            settings.QDRANT_PR_SUMMARIES_COLLECTION,
+            ("repositoryId",),
+        )
     except Exception as exc:
-        raise VectorStoreError(f"Failed to initialize Qdrant collection '{name}': {exc}") from exc
+        raise VectorStoreError(f"Failed to initialize Qdrant collections: {exc}") from exc
 
 
 async def upsert_and_prune_documents(
@@ -218,6 +238,101 @@ async def search_documents(
                 kind=str(payload.get("kind", "docs")),
                 sha=str(payload.get("sha", "")),
                 text=str(payload.get("text", "")),
+            )
+        )
+    return results
+
+
+async def upsert_pr_summary(
+    repository_id: str,
+    pr_number: int,
+    merged_sha: str,
+    title: str,
+    author: str,
+    files: List[str],
+    summary_text: str,
+    vector: List[float],
+) -> str:
+    """Upserts a merged PR summary into Qdrant pull_request_summaries (deterministic UUID5)."""
+    client = get_qdrant_client()
+    point_id = build_pr_point_id(repository_id, pr_number)
+
+    try:
+        await client.upsert(
+            collection_name=settings.QDRANT_PR_SUMMARIES_COLLECTION,
+            points=[
+                models.PointStruct(
+                    id=point_id,
+                    vector=vector,
+                    payload={
+                        "repositoryId": repository_id,
+                        "prNumber": pr_number,
+                        "mergedSha": merged_sha,
+                        "title": title,
+                        "author": author,
+                        "files": files,
+                        "summary": summary_text,
+                    },
+                )
+            ],
+            wait=True,
+        )
+        return point_id
+    except Exception as exc:
+        raise VectorStoreError(
+            f"Failed to upsert PR summary for {repository_id}#{pr_number}: {exc}"
+        ) from exc
+
+
+async def search_pr_summaries(
+    repository_id: str,
+    query_vector: List[float],
+    limit: int = 3,
+    score_threshold: float = 0.35,
+) -> List[PrSummaryResult]:
+    """Performs a repository-scoped semantic search against pull_request_summaries."""
+    if limit <= 0:
+        return []
+
+    client = get_qdrant_client()
+    query_filter = models.Filter(
+        must=[
+            models.FieldCondition(
+                key="repositoryId",
+                match=models.MatchValue(value=repository_id),
+            )
+        ]
+    )
+
+    try:
+        response = await client.query_points(
+            collection_name=settings.QDRANT_PR_SUMMARIES_COLLECTION,
+            query=query_vector,
+            query_filter=query_filter,
+            limit=limit,
+            score_threshold=score_threshold,
+            with_payload=True,
+        )
+        hits = response.points
+    except Exception as exc:
+        raise VectorStoreError(
+            f"Qdrant PR summary search failed for repository {repository_id}: {exc}"
+        ) from exc
+
+    results: List[PrSummaryResult] = []
+    for hit in hits:
+        payload = hit.payload or {}
+        files_val = payload.get("files")
+        results.append(
+            PrSummaryResult(
+                id=str(hit.id),
+                score=float(hit.score),
+                prNumber=int(payload.get("prNumber", 0)),
+                title=str(payload.get("title", "")),
+                author=str(payload.get("author", "")),
+                mergedSha=str(payload.get("mergedSha", "")),
+                files=list(files_val) if isinstance(files_val, list) else [],
+                summary=str(payload.get("summary", "")),
             )
         )
     return results

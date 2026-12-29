@@ -1,8 +1,27 @@
 from typing import List, Optional
-from ..schemas import GraphContext, ImpactedFileCode, MemoryBundle
+from ..schemas import GraphContext, ImpactedFileCode, MemoryBundle, PrSummaryDoc
 
 MAX_MEMORY_CONTEXT_CHARS = 10_000
+MAX_PR_SUMMARIES_CHARS = 4_000
 MAX_CALLER_CODE_TOTAL_CHARS = 18_000
+
+
+def _format_pr_summaries_section(pr_summaries: List[PrSummaryDoc]) -> Optional[str]:
+    if not pr_summaries:
+        return None
+
+    blocks: List[str] = ["### SIMILAR PAST MERGED PRS (from Qdrant history)"]
+    total_chars = 0
+
+    for pr in pr_summaries:
+        header = f"[PR #{pr.prNumber}] {pr.title} (by {pr.author or 'unknown'}, relevance={pr.score:.2f})"
+        block = f"{header}\n{pr.summary.strip()}"
+        if total_chars + len(block) > MAX_PR_SUMMARIES_CHARS and len(blocks) > 1:
+            break
+        blocks.append(block)
+        total_chars += len(block)
+
+    return "\n\n".join(blocks)
 
 
 def _format_graph_section(graph: Optional[GraphContext]) -> Optional[str]:
@@ -85,6 +104,10 @@ def format_memory_context(memory_bundle: Optional[MemoryBundle]) -> str:
     graph_section = _format_graph_section(memory_bundle.graph)
     if graph_section:
         sections.append(graph_section)
+
+    pr_section = _format_pr_summaries_section(memory_bundle.pr_summaries)
+    if pr_section:
+        sections.append(pr_section)
 
     caller_section = _format_caller_code_section(memory_bundle.impacted_files_code)
     if caller_section:

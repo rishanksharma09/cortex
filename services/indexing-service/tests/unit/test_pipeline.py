@@ -1,8 +1,8 @@
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from src.core.exceptions import EmbeddingError, GraphStoreError
-from src.domain.pipeline import index_repository
-from src.domain.schemas import DocumentChunk, ImportEdge, ParsedFile
+from src.domain.pipeline import build_pr_summary_text, handle_pr_merged_pipeline, index_repository
+from src.domain.schemas import DocumentChunk, ImportEdge, ParsedFile, PrMergedEvent
 
 
 class TestIndexingPipeline(unittest.IsolatedAsyncioTestCase):
@@ -175,6 +175,60 @@ class TestIndexingPipeline(unittest.IsolatedAsyncioTestCase):
             status="FAILED",
             last_indexed_sha="def67890",
         )
+
+    @patch("src.domain.pipeline.settings")
+    @patch("src.domain.pipeline.upsert_pr_summary", new_callable=AsyncMock)
+    @patch("src.domain.pipeline.embed_texts", new_callable=AsyncMock)
+    @patch("src.domain.pipeline.ensure_collection", new_callable=AsyncMock)
+    @patch("src.domain.pipeline.fetch_pr_changed_files", new_callable=AsyncMock)
+    @patch("src.domain.pipeline.index_repository", new_callable=AsyncMock)
+    async def test_handle_pr_merged_pipeline(
+        self,
+        mock_index,
+        mock_fetch_files,
+        mock_ensure,
+        mock_embed,
+        mock_upsert_pr,
+        mock_settings,
+    ):
+        mock_settings.is_qdrant_configured = True
+        mock_settings.is_embeddings_configured = True
+        mock_index.return_value = MagicMock(lastIndexedSha="abc12345")
+        mock_fetch_files.return_value = ["docs/adr/001-auth.md", "src/auth/jwt.ts"]
+        mock_embed.return_value = [[0.2] * 768]
+
+        event = PrMergedEvent(
+            repoId="1334993050",
+            repoFullName="owner/repo",
+            prNumber=12,
+            mergedSha="abc12345def67890",
+            installationId="999",
+            prTitle="Update auth docs and jwt helper",
+            prBody="Switch token expiry to 15m.",
+            author="rishank",
+            baseBranch="main",
+            headBranch="feat/auth-docs",
+        )
+
+        text = build_pr_summary_text(event, ["src/auth/jwt.ts"])
+        self.assertIn("Merged PR #12", text)
+        self.assertIn("Switch token expiry to 15m.", text)
+
+        await handle_pr_merged_pipeline(event)
+
+        mock_index.assert_awaited_once_with(
+            repo_id="1334993050",
+            installation_id="999",
+            full_name="owner/repo",
+            publish_event=True,
+        )
+        mock_fetch_files.assert_awaited_once()
+        mock_embed.assert_awaited_once()
+        mock_upsert_pr.assert_awaited_once()
+        kwargs = mock_upsert_pr.call_args.kwargs
+        self.assertEqual(kwargs["pr_number"], 12)
+        self.assertEqual(kwargs["repository_id"], "1334993050")
+        self.assertEqual(kwargs["files"], ["docs/adr/001-auth.md", "src/auth/jwt.ts"])
 
 
 if __name__ == "__main__":

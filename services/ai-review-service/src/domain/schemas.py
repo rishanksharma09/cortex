@@ -33,9 +33,22 @@ class ImpactedFileCode(BaseModel):
     truncated: bool = False
 
 
+class PrSummaryDoc(BaseModel):
+    """A past merged PR summary retrieved from Qdrant pull_request_summaries."""
+    id: str = ""
+    score: float = 0.0
+    prNumber: int = 0
+    title: str = ""
+    author: str = ""
+    mergedSha: str = ""
+    files: List[str] = Field(default_factory=list)
+    summary: str = ""
+
+
 class MemoryBundle(BaseModel):
-    """RAG memory + AST dependency graph attached by context-service."""
+    """RAG memory + past PR summaries + AST dependency graph attached by context-service."""
     docs: List[MemoryDoc] = Field(default_factory=list)
+    pr_summaries: List[PrSummaryDoc] = Field(default_factory=list)
     graph: Optional[GraphContext] = None
     impacted_files_code: List[ImpactedFileCode] = Field(default_factory=list)
     degraded: bool = False

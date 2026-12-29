@@ -7,6 +7,7 @@ export interface GitHubWebhookPayload {
     merged: boolean;
     merge_commit_sha?: string | null;
     title: string;
+    body?: string | null;
     user: { login: string };
     head: { ref: string; sha: string };
     base: { ref: string; sha: string };

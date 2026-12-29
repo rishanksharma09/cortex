@@ -5,8 +5,8 @@ from typing import Optional
 from aiokafka import AIOKafkaConsumer
 from pydantic import ValidationError
 from src.core.config import settings
-from src.domain.pipeline import index_repository
-from src.domain.schemas import RepositoryConnectedEvent
+from src.domain.pipeline import handle_pr_merged_pipeline, index_repository
+from src.domain.schemas import PrMergedEvent, RepositoryConnectedEvent
 
 logger = logging.getLogger(settings.SERVICE_NAME)
 
@@ -30,16 +30,28 @@ async def handle_repository_connected(raw_payload: dict) -> None:
     )
 
 
+async def handle_pr_merged(raw_payload: dict) -> None:
+    """Validates and handles an 'engineering.pr.merged' event."""
+    try:
+        event = PrMergedEvent.model_validate(raw_payload)
+    except ValidationError as exc:
+        logger.error("Invalid 'engineering.pr.merged' payload: %s", exc)
+        return
+
+    await handle_pr_merged_pipeline(event)
+
+
 async def start_kafka_consumer() -> None:
-    """Starts the Kafka consumer loop for repository indexing events."""
+    """Starts the Kafka consumer loop for repository indexing and merge events."""
     global _consumer, _running
     if _running:
         logger.warning("Kafka consumer is already running")
         return
 
-    logger.info("Starting Kafka consumer on brokers: %s...", settings.KAFKA_BROKERS)
+    topics = ("engineering.repository.connected", "engineering.pr.merged")
+    logger.info("Starting Kafka consumer on brokers: %s for topics %s...", settings.KAFKA_BROKERS, topics)
     _consumer = AIOKafkaConsumer(
-        "engineering.repository.connected",
+        *topics,
         bootstrap_servers=settings.KAFKA_BROKERS,
         group_id=settings.KAFKA_GROUP_ID,
         value_deserializer=lambda m: json.loads(m.decode("utf-8")),
@@ -49,7 +61,7 @@ async def start_kafka_consumer() -> None:
     try:
         await _consumer.start()
         _running = True
-        logger.info("Indexing Kafka consumer listening on 'engineering.repository.connected'...")
+        logger.info("Indexing Kafka consumer listening on %s...", topics)
 
         async for msg in _consumer:
             if not _running:
@@ -57,6 +69,8 @@ async def start_kafka_consumer() -> None:
             try:
                 if msg.topic == "engineering.repository.connected":
                     await handle_repository_connected(msg.value)
+                elif msg.topic == "engineering.pr.merged":
+                    await handle_pr_merged(msg.value)
                 else:
                     logger.warning("Received message on unhandled topic: %s", msg.topic)
             except Exception as exc:
@@ -80,4 +94,3 @@ async def stop_kafka_consumer() -> None:
             logger.error("Error stopping Kafka consumer: %s", exc)
         _consumer = None
         logger.info("Indexing Kafka consumer stopped")
-

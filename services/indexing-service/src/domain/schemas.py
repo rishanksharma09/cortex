@@ -72,6 +72,40 @@ class RepositoryConnectedEvent(BaseModel):
         return value.strip()
 
 
+class PrMergedEvent(BaseModel):
+    """Matches payload published by github-service to 'engineering.pr.merged'."""
+
+    eventId: Optional[str] = None
+    timestamp: Optional[str] = None
+    version: Optional[int] = None
+    repoId: str
+    repoFullName: str
+    prNumber: int = Field(..., gt=0)
+    mergedSha: str = ""
+    installationId: str
+    prTitle: Optional[str] = None
+    prBody: Optional[str] = None
+    author: Optional[str] = None
+    baseBranch: Optional[str] = None
+    headBranch: Optional[str] = None
+
+    @field_validator("installationId", "repoId", mode="before")
+    @classmethod
+    def coerce_id_to_str(cls, value: object) -> str:
+        text = str(value).strip()
+        if not text.isdigit():
+            raise ValueError(f"Expected numeric ID, got: {value!r}")
+        return text
+
+    @field_validator("repoFullName")
+    @classmethod
+    def validate_full_name(cls, value: str) -> str:
+        parts = value.strip().split("/")
+        if len(parts) != 2 or not all(parts):
+            raise ValueError(f"Expected 'owner/repo' format, got: {value!r}")
+        return value.strip()
+
+
 class IndexRequest(BaseModel):
     """Manual indexing trigger via POST /index."""
 
@@ -121,6 +155,7 @@ class MemoryQueryRequest(BaseModel):
     queryText: str = Field(..., min_length=1, max_length=8000)
     changedFiles: List[str] = Field(default_factory=list, description="PR changed file paths for graph lookup")
     limit: int = Field(default=6, ge=1, le=20)
+    prLimit: int = Field(default=3, ge=0, le=10)
     graphLimit: int = Field(default=25, ge=1, le=50)
     scoreThreshold: float = Field(default=0.35, ge=0.0, le=1.0)
     kinds: Optional[List[DocKind]] = Field(default=None)
@@ -146,11 +181,25 @@ class MemoryDocResult(BaseModel):
     text: str
 
 
+class PrSummaryResult(BaseModel):
+    """A single merged PR summary returned from Qdrant pull_request_summaries."""
+
+    id: str
+    score: float
+    prNumber: int
+    title: str = ""
+    author: str = ""
+    mergedSha: str = ""
+    files: List[str] = Field(default_factory=list)
+    summary: str = ""
+
+
 class MemoryQueryResponse(BaseModel):
     """Response from POST /memory/query."""
 
     repoId: str
     docs: List[MemoryDocResult] = Field(default_factory=list)
+    prSummaries: List[PrSummaryResult] = Field(default_factory=list)
     graph: GraphContext = Field(default_factory=GraphContext)
     degraded: bool = False
     reason: Optional[str] = None

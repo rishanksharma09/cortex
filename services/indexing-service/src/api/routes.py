@@ -12,10 +12,11 @@ from src.domain.schemas import (
     MemoryDocResult,
     MemoryQueryRequest,
     MemoryQueryResponse,
+    PrSummaryResult,
 )
 from src.infrastructure.embeddings.gemini import embed_query
 from src.infrastructure.neo4j.client import query_file_graph
-from src.infrastructure.qdrant.client import search_documents
+from src.infrastructure.qdrant.client import search_documents, search_pr_summaries
 
 logger = logging.getLogger(settings.SERVICE_NAME)
 
@@ -52,23 +53,52 @@ async def trigger_index(payload: IndexRequest) -> IndexResult:
     return result
 
 
-async def _query_docs_safe(payload: MemoryQueryRequest) -> Tuple[List[MemoryDocResult], bool, Optional[str]]:
+async def _query_qdrant_safe(
+    payload: MemoryQueryRequest,
+) -> Tuple[List[MemoryDocResult], List[PrSummaryResult], bool, Optional[str]]:
     if not settings.is_embeddings_configured or not settings.is_qdrant_configured:
-        return [], True, "Embeddings or Qdrant not configured"
+        return [], [], True, "Embeddings or Qdrant not configured"
 
     try:
         query_vector = await embed_query(payload.queryText)
-        docs = await search_documents(
+        docs_task = search_documents(
             repository_id=payload.repoId,
             query_vector=query_vector,
             limit=payload.limit,
             score_threshold=payload.scoreThreshold,
             kinds=payload.kinds,
         )
-        return docs, False, None
+        pr_task = (
+            search_pr_summaries(
+                repository_id=payload.repoId,
+                query_vector=query_vector,
+                limit=payload.prLimit,
+                score_threshold=payload.scoreThreshold,
+            )
+            if payload.prLimit > 0
+            else asyncio.sleep(0, result=[])
+        )
+        docs_res, pr_res = await asyncio.gather(docs_task, pr_task, return_exceptions=True)
+
+        docs: List[MemoryDocResult] = []
+        pr_summaries: List[PrSummaryResult] = []
+        errors: List[str] = []
+
+        if isinstance(docs_res, Exception):
+            logger.warning("Degraded docs query for repoId=%s: %s", payload.repoId, docs_res)
+            errors.append(str(docs_res))
+        else:
+            docs = docs_res
+
+        if isinstance(pr_res, Exception):
+            logger.warning("Degraded PR summary query for repoId=%s: %s", payload.repoId, pr_res)
+        else:
+            pr_summaries = pr_res
+
+        return docs, pr_summaries, bool(errors), ("; ".join(errors) if errors else None)
     except (EmbeddingError, VectorStoreError) as exc:
-        logger.warning("Degraded docs memory query for repoId=%s: %s", payload.repoId, exc)
-        return [], True, str(exc)
+        logger.warning("Degraded Qdrant memory query for repoId=%s: %s", payload.repoId, exc)
+        return [], [], True, str(exc)
 
 
 async def _query_graph_safe(payload: MemoryQueryRequest) -> GraphContext:
@@ -91,17 +121,18 @@ async def _query_graph_safe(payload: MemoryQueryRequest) -> GraphContext:
 @router.post("/memory/query", response_model=MemoryQueryResponse)
 async def query_memory(payload: MemoryQueryRequest) -> MemoryQueryResponse:
     """
-    Repository-scoped semantic doc search (Qdrant) + AST dependency graph lookup (Neo4j).
-    Both stores run in parallel and degrade independently so PR reviews are never blocked.
+    Repository-scoped semantic search (Qdrant docs + merged PR summaries) and
+    AST dependency graph lookup (Neo4j). All stores run in parallel and degrade independently.
     """
-    (docs, docs_degraded, docs_reason), graph = await asyncio.gather(
-        _query_docs_safe(payload),
+    (docs, pr_summaries, docs_degraded, docs_reason), graph = await asyncio.gather(
+        _query_qdrant_safe(payload),
         _query_graph_safe(payload),
     )
 
     return MemoryQueryResponse(
         repoId=payload.repoId,
         docs=docs,
+        prSummaries=pr_summaries,
         graph=graph,
         degraded=docs_degraded,
         reason=docs_reason,

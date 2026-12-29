@@ -21,8 +21,20 @@ export interface GraphContext {
   reason?: string;
 }
 
+export interface PrSummary {
+  id: string;
+  score: number;
+  prNumber: number;
+  title: string;
+  author: string;
+  mergedSha: string;
+  files: string[];
+  summary: string;
+}
+
 export interface MemoryBundle {
   docs: MemoryDoc[];
+  pr_summaries?: PrSummary[];
   graph?: GraphContext;
   impacted_files_code?: ImpactedFileCode[];
   degraded: boolean;
@@ -95,6 +107,7 @@ export class MemoryService {
           queryText,
           changedFiles: params.changedFiles,
           limit: 6,
+          prLimit: 3,
           graphLimit: 25,
           scoreThreshold: 0.35,
         }),
@@ -116,12 +129,14 @@ export class MemoryService {
 
       const data = (await response.json()) as {
         docs?: MemoryDoc[];
+        prSummaries?: PrSummary[];
         graph?: Partial<GraphContext>;
         degraded?: boolean;
         reason?: string | null;
       };
 
       const docs = Array.isArray(data.docs) ? data.docs : [];
+      const prSummaries = Array.isArray(data.prSummaries) ? data.prSummaries : [];
       const rawGraph = data.graph;
       const graph: GraphContext = rawGraph
         ? {
@@ -141,6 +156,7 @@ export class MemoryService {
         {
           repoId: params.repoId,
           docCount: docs.length,
+          prSummaryCount: prSummaries.length,
           impactedFiles: graph.impactedFiles.length,
           dependencies: graph.dependencies.length,
           relatedTests: graph.relatedTests.length,
@@ -151,8 +167,8 @@ export class MemoryService {
       );
 
       return reason !== undefined
-        ? { docs, graph, degraded, reason }
-        : { docs, graph, degraded };
+        ? { docs, pr_summaries: prSummaries, graph, degraded, reason }
+        : { docs, pr_summaries: prSummaries, graph, degraded };
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       logger.warn(

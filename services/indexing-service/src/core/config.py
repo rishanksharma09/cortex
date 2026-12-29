@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     QDRANT_URL: str = ""
     QDRANT_API_KEY: str = ""
     QDRANT_DOCS_COLLECTION: str = "repository_documents"
+    QDRANT_PR_SUMMARIES_COLLECTION: str = "pull_request_summaries"
     QDRANT_TIMEOUT_SECONDS: float = 15.0
 
     # Neo4j configuration (AST dependency graph)

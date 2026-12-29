@@ -3,8 +3,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from src.domain.schemas import DocumentChunk
 from src.infrastructure.qdrant.client import (
     build_point_id,
+    build_pr_point_id,
     search_documents,
+    search_pr_summaries,
     upsert_and_prune_documents,
+    upsert_pr_summary,
 )
 
 
@@ -82,6 +85,51 @@ class TestQdrantClient(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(results[0].score, 0.88)
         query_filter = fake_client.query_points.call_args.kwargs["query_filter"]
         self.assertEqual(len(query_filter.must), 2)
+
+    def test_build_pr_point_id_is_deterministic(self):
+        self.assertEqual(build_pr_point_id("123", 4), build_pr_point_id("123", 4))
+        self.assertNotEqual(build_pr_point_id("123", 4), build_pr_point_id("123", 5))
+        self.assertNotEqual(build_pr_point_id("123", 4), build_pr_point_id("456", 4))
+
+    @patch("src.infrastructure.qdrant.client.get_qdrant_client")
+    async def test_upsert_and_search_pr_summary(self, mock_get_client):
+        fake_hit = MagicMock()
+        fake_hit.id = build_pr_point_id("123", 7)
+        fake_hit.score = 0.79
+        fake_hit.payload = {
+            "prNumber": 7,
+            "title": "Switch JWT to RS256",
+            "author": "alice",
+            "mergedSha": "deadbeef",
+            "files": ["src/auth/jwt.ts"],
+            "summary": "Switched JWT signing to RS256.",
+        }
+        fake_response = MagicMock()
+        fake_response.points = [fake_hit]
+
+        fake_client = MagicMock()
+        fake_client.upsert = AsyncMock()
+        fake_client.query_points = AsyncMock(return_value=fake_response)
+        mock_get_client.return_value = fake_client
+
+        pt_id = await upsert_pr_summary(
+            repository_id="123",
+            pr_number=7,
+            merged_sha="deadbeef",
+            title="Switch JWT to RS256",
+            author="alice",
+            files=["src/auth/jwt.ts"],
+            summary_text="Switched JWT signing to RS256.",
+            vector=[0.1] * 768,
+        )
+        self.assertEqual(pt_id, build_pr_point_id("123", 7))
+        fake_client.upsert.assert_awaited_once()
+
+        hits = await search_pr_summaries("123", [0.1] * 768, limit=3, score_threshold=0.35)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0].prNumber, 7)
+        self.assertEqual(hits[0].title, "Switch JWT to RS256")
+        self.assertEqual(hits[0].files, ["src/auth/jwt.ts"])
 
 
 if __name__ == "__main__":

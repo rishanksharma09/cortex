@@ -43,6 +43,11 @@ export class WebhooksService {
           prNumber: pull_request.number,
           mergedSha,
           ...(installation?.id !== undefined ? { installationId: String(installation.id) } : {}),
+          ...(pull_request.title ? { prTitle: pull_request.title } : {}),
+          ...(pull_request.body ? { prBody: pull_request.body.slice(0, 4000) } : {}),
+          ...(pull_request.user?.login ? { author: pull_request.user.login } : {}),
+          ...(pull_request.base?.ref ? { baseBranch: pull_request.base.ref } : {}),
+          ...(pull_request.head?.ref ? { headBranch: pull_request.head.ref } : {}),
         });
       }
     }

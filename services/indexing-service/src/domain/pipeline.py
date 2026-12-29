@@ -5,12 +5,20 @@ from src.core.config import settings
 from src.core.exceptions import GraphStoreError, IndexingError
 from src.domain.ast_parser import parse_repository_graph
 from src.domain.chunker import discover_and_chunk_repository
-from src.domain.schemas import IndexResult
+from src.domain.schemas import IndexResult, PrMergedEvent
 from src.infrastructure.embeddings.gemini import embed_texts
-from src.infrastructure.github.cloner import cleanup_clone_dir, shallow_clone_repository
+from src.infrastructure.github.cloner import (
+    cleanup_clone_dir,
+    fetch_pr_changed_files,
+    shallow_clone_repository,
+)
 from src.infrastructure.kafka.publisher import publish_repository_indexed
 from src.infrastructure.neo4j.client import ensure_constraints, sync_repository_graph
-from src.infrastructure.qdrant.client import ensure_collection, upsert_and_prune_documents
+from src.infrastructure.qdrant.client import (
+    ensure_collection,
+    upsert_and_prune_documents,
+    upsert_pr_summary,
+)
 
 logger = logging.getLogger(settings.SERVICE_NAME)
 
@@ -201,3 +209,81 @@ async def index_repository(
                 )
 
         return result
+
+
+def build_pr_summary_text(event: PrMergedEvent, changed_files: list[str]) -> str:
+    """Builds a concise deterministic summary of a merged PR for semantic retrieval."""
+    lines = [
+        f"Merged PR #{event.prNumber} in {event.repoFullName}",
+    ]
+    if event.prTitle:
+        lines.append(f"Title: {event.prTitle.strip()}")
+    if event.author:
+        lines.append(f"Author: {event.author}")
+    if event.headBranch or event.baseBranch:
+        lines.append(f"Branches: {event.headBranch or '?'} -> {event.baseBranch or '?'}")
+    if event.mergedSha:
+        lines.append(f"Merged SHA: {event.mergedSha[:12]}")
+    if changed_files:
+        lines.append(f"Changed files ({len(changed_files)}): {', '.join(changed_files[:30])}")
+    if event.prBody and event.prBody.strip():
+        lines.append(f"Description:\n{event.prBody.strip()[:2000]}")
+    return "\n".join(lines)
+
+
+async def handle_pr_merged_pipeline(event: PrMergedEvent) -> IndexResult:
+    """
+    Handles 'engineering.pr.merged':
+      1. Re-indexes repo docs (Qdrant) + AST dependency graph (Neo4j) so knowledge stays fresh.
+      2. Stores a deterministic summary of the merged PR in Qdrant pull_request_summaries.
+    """
+    logger.info(
+        "Handling merged PR #%d for %s (repoId=%s, sha=%s)",
+        event.prNumber,
+        event.repoFullName,
+        event.repoId,
+        event.mergedSha[:8] if event.mergedSha else "unknown",
+    )
+
+    result = await index_repository(
+        repo_id=event.repoId,
+        installation_id=event.installationId,
+        full_name=event.repoFullName,
+        publish_event=True,
+    )
+
+    if settings.is_qdrant_configured and settings.is_embeddings_configured:
+        try:
+            changed_files = await fetch_pr_changed_files(
+                installation_id=event.installationId,
+                full_name=event.repoFullName,
+                pr_number=event.prNumber,
+            )
+            summary_text = build_pr_summary_text(event, changed_files)
+            await ensure_collection()
+            vectors = await embed_texts([summary_text], task_type="RETRIEVAL_DOCUMENT")
+            await upsert_pr_summary(
+                repository_id=event.repoId,
+                pr_number=event.prNumber,
+                merged_sha=event.mergedSha or (result.lastIndexedSha or ""),
+                title=event.prTitle or f"PR #{event.prNumber}",
+                author=event.author or "unknown",
+                files=changed_files,
+                summary_text=summary_text,
+                vector=vectors[0],
+            )
+            logger.info(
+                "Stored merged PR summary for %s#%d in Qdrant (%d changed files)",
+                event.repoFullName,
+                event.prNumber,
+                len(changed_files),
+            )
+        except Exception as exc:
+            logger.warning(
+                "Failed to store merged PR summary for %s#%d (repo re-index unaffected): %s",
+                event.repoFullName,
+                event.prNumber,
+                exc,
+            )
+
+    return result

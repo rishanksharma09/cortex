@@ -18,6 +18,11 @@ export interface PrMergedPayload {
   prNumber: number;
   mergedSha: string;
   installationId?: string;
+  prTitle?: string;
+  prBody?: string;
+  author?: string;
+  baseBranch?: string;
+  headBranch?: string;
 }
 
 export class PipelinePublisher {
@@ -65,6 +70,11 @@ export class PipelinePublisher {
       prNumber: data.prNumber,
       mergedSha: data.mergedSha,
       ...(data.installationId !== undefined ? { installationId: data.installationId } : {}),
+      ...(data.prTitle !== undefined ? { prTitle: data.prTitle } : {}),
+      ...(data.prBody !== undefined ? { prBody: data.prBody } : {}),
+      ...(data.author !== undefined ? { author: data.author } : {}),
+      ...(data.baseBranch !== undefined ? { baseBranch: data.baseBranch } : {}),
+      ...(data.headBranch !== undefined ? { headBranch: data.headBranch } : {}),
     };
 
     try {

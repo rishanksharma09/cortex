@@ -156,3 +156,41 @@ async def shallow_clone_repository(
         cleanup_clone_dir(clone_dir)
         raise
 
+
+async def fetch_pr_changed_files(
+    installation_id: str,
+    full_name: str,
+    pr_number: int,
+    max_files: int = 50,
+) -> list[str]:
+    """
+    Fetches the list of filenames changed in a merged PR via GitHub REST API.
+    Degrades gracefully to an empty list on any error.
+    """
+    if not FULL_NAME_RE.match(full_name):
+        return []
+
+    try:
+        token = await get_installation_token(installation_id)
+        url = f"https://api.github.com/repos/{full_name}/pulls/{pr_number}/files"
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            response = await client.get(url, headers=headers, params={"per_page": min(max_files, 100)})
+            response.raise_for_status()
+            items = response.json()
+            if not isinstance(items, list):
+                return []
+            return [str(item["filename"]) for item in items if isinstance(item, dict) and item.get("filename")][:max_files]
+    except Exception as exc:
+        logger.warning(
+            "Failed to fetch changed files for %s#%d (continuing without file list): %s",
+            full_name,
+            pr_number,
+            exc,
+        )
+        return []
+
