@@ -26,6 +26,10 @@ app.use(metricsMiddleware);
 
 app.use('/webhooks/github', webhookProxy);
 
+app.get('/api/v1/health', (req, res) => {
+  res.status(200).json({ status: 'ok', service: 'api-gateway', timestamp: new Date().toISOString() });
+});
+
 app.get('/metrics', async (req, res) => {
   try {
     res.set('Content-Type', metricsRegistry.contentType);

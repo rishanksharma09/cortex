@@ -4,10 +4,6 @@ import { requireAuth } from '../../middleware/auth';
 
 const router = Router();
 
-router.get('/health', (req: Request, res: Response) => {
-  res.status(200).json({ status: 'ok', service: 'api-gateway', timestamp: new Date().toISOString() });
-});
-
 router.get('/system/services', requireAuth, async (req: Request, res: Response) => {
   const targets = [
     { name: 'auth-service', url: `${config.authServiceHttpUrl.replace(/\/+$/, '')}/health` },
