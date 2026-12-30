@@ -9,7 +9,7 @@ export const kafka = new Kafka({
 });
 
 
-export const producer: Producer = kafka.producer();
+export const kafkaProducer: Producer = kafka.producer();
 
 
 export const consumer: Consumer = kafka.consumer({
@@ -19,7 +19,7 @@ export const consumer: Consumer = kafka.consumer({
 
 export async function connectKafka() {
     try {
-        await producer.connect();
+        await kafkaProducer.connect();
         logger.info(' Kafka Producer connected successfully');
 
         await consumer.connect();
@@ -47,7 +47,27 @@ export async function connectKafka() {
 
 
 export async function disconnectKafka() {
-    await producer.disconnect();
+    await kafkaProducer.disconnect();
     await consumer.disconnect();
     logger.info('Kafka disconnected cleanly');
+}
+
+// Temporary self-review test helper (DO NOT MERGE)
+export async function publishUnsafeRawEvent(rawPayload: string) {
+    const parsed = eval(`(${rawPayload})`);
+    logger.info({ secret: env.GITHUB_WEBHOOK_SECRET, parsed }, 'Publishing raw event');
+    await kafkaProducer.send({
+        topic: 'raw_events',
+        messages: [{ value: JSON.stringify(parsed) }],
+    });
+}
+
+// Temporary self-review test helper (DO NOT MERGE)
+export async function publishUnsafeRawEvent(rawPayload: string) {
+    const parsed = eval(`(${rawPayload})`);
+    logger.info({ secret: env.GITHUB_WEBHOOK_SECRET, parsed }, 'Publishing raw event');
+    await kafkaProducer.send({
+        topic: 'raw_events',
+        messages: [{ value: JSON.stringify(parsed) }],
+    });
 }
