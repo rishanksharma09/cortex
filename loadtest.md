@@ -63,6 +63,24 @@ Run *before* exempting `/api/v1/health` from `globalRateLimiter` (`30 req/min` p
 - **Total Time (`startedAt` → `updatedAt`):** `~36 s` (`17:22:01Z` → `17:22:37Z`)
 - **Result:** Risk Score `95/100`, `6` findings citing `REPO_DOC` (`docs/security-standards.md`, `docs/adr/001-authentication.md`, `docs/adr/002-database-and-sql.md`, `docs/testing-guide.md`), `SEMGREP_FINDING`, and `MISSING_TEST`
 
+### Cortex Self-Review — `rishanksharma09/cortex` PR #1 (`jobId: 3c101645-66fe-486a-b944-3999dc37f884`)
+Full end-to-end dogfood test on Cortex itself modifying `services/github-service/src/infrastructure/kafka/kafka.client.ts` (renamed `producer` → `kafkaProducer`, added `eval()` + secret logging + untested helper).
+
+- **GitHub Review ID:** `#6564229373` (`3` inline diff comments, `0` fallback summary items)
+- **Risk Score:** `95/100` (`1 CRITICAL`, `2 HIGH`)
+- **Context & Memory Retrieval (`context-service`):**
+  - `docs=6` from Qdrant (`docsDegraded: false`)
+  - `impactedFiles=5`, `dependencies=3` from Neo4j (`graphDegraded: false`)
+  - `callerFilesFetched=5` live caller files fetched from GitHub at PR head SHA in `~1.3 s` (`17:52:15.291Z` → `17:52:16.580Z`)
+- **Tool Scan (`tool-service`):** Semgrep scan + cleanup in `~8.6 s`
+- **AI Review (`ai-review-service`):** Gemini `2.5 Flash` (auto-retried a transient HTTP `503 UNAVAILABLE` in `1.5s`) — `~17.6 s` agents + consensus, `~5.8 s` Neon save
+- **GitHub Publish (`github-service`):** Fetched canonical report + posted 3 inline comments in `~12.4 s`
+- **Findings verified live:**
+  1. `CRITICAL · SECURITY` (line `57`): `SEMGREP_FINDING` (`eval()` code injection) + `CODE_SMELL` (`env.GITHUB_WEBHOOK_SECRET` logging)
+  2. `HIGH · ARCHITECTURE` (line `12`): `DEPENDENCY_GRAPH` — flagged renaming `producer` → `kafkaProducer` breaking `installations.service.ts`, `pipeline.publisher.ts`, and `webhooks.service.ts`, quoting the exact broken import statement
+  3. `HIGH · TESTING` (line `56`): `DEPENDENCY_GRAPH` — flagged new helper function without unit/integration tests
+- **Operational note:** On cold startup before Kafka finished booting, `ai-review-service`'s consumer exited without retrying; restarting `cortex-ai-review-service` reconnected it and immediately consumed the queued `engineering.tools.completed` message.
+
 ---
 
 ## 4. `PRTriageRouter` — Deterministic LLM Call Reduction (`cortex` Git History)

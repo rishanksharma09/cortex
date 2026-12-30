@@ -2,168 +2,146 @@
 
 <div align="center">
 
-**An AI-native platform that understands your codebase and delivers evidence-backed Pull Request reviews.**
+**An event-driven multi-agent Pull Request review platform backed by hybrid RAG (Qdrant), AST dependency graphs (Neo4j), static analysis (Semgrep), and live cross-file caller verification.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Status: MVP Planning](https://img.shields.io/badge/Status-MVP%20Planning-yellow.svg)]()
-[![Architecture: Microservices](https://img.shields.io/badge/Architecture-Microservices-green.svg)]()
-[![Event Driven](https://img.shields.io/badge/Events-Apache%20Kafka-red.svg)]()
+[![Services: 8/9 Working](https://img.shields.io/badge/Services-8%2F9%20Working-brightgreen.svg)](#services)
+[![Frontend: React + Vite](https://img.shields.io/badge/Frontend-React%20%2B%20Vite-61dafb.svg)](#tech-stack)
+[![Events: Apache Kafka](https://img.shields.io/badge/Events-Apache%20Kafka-231f20.svg)](#architecture)
 
 </div>
 
 ---
 
+## Screenshots
+
+### React Review Dashboard (`frontend/`)
+![Cortex Dashboard Review Detail](docs/assets/dashboard-review-detail.png)
+
+### Live Self-Review on GitHub (`rishanksharma09/cortex` PR #1)
+![Cortex GitHub PR Review](docs/assets/github-pr-review.png)
+
+---
+
 ## What is Cortex?
 
-Cortex is an **AI Engineering Platform** that reviews your Pull Requests using the full context of your organization's engineering knowledge — not just the code diff.
+Most AI code review tools only see the git diff of a single PR. **Cortex** understands the surrounding codebase before reasoning:
 
-Most AI code review tools today see:
-- The changed files
-- The git diff
-- A few lines of surrounding context
-
-Cortex understands:
-- Your repository's architecture and service relationships
-- Your Architecture Decision Records (ADRs)
-- Your internal coding standards
-- Historical production incidents
-- Past Pull Requests and their outcomes
-- How the changed files affect the rest of your system
-
-The result: **evidence-backed engineering reviews** that feel like they were written by someone who deeply understands your codebase.
+- **Team docs & ADRs (Qdrant):** Semantic retrieval over `README`, `ARCHITECTURE.md`, ADRs, security/testing guides, and past merged PR summaries (`768`-dim Gemini cosine embeddings).
+- **Code topology & blast radius (Neo4j + `tree-sitter`):** File-level AST dependency graph across Python, TypeScript, and JavaScript (`File -[:IMPORTS]-> File`).
+- **Live cross-file verification (`context-service`):** Fetches up to 5 impacted caller files directly from GitHub at the PR's head commit so agents can catch real breaking changes (e.g., renamed exports or changed return shapes) without storing source code in Neo4j.
+- **Deterministic static analysis (`tool-service`):** Runs Semgrep before any LLM call so agents verify real findings rather than guessing.
+- **Evidence-backed multi-agent reviews (`ai-review-service`):** Deterministic PR Triage Router → parallel LangGraph agents (`Security`, `Architecture`, `Testing`) → `Consensus` agent producing ranked findings, risk score (`0–100`), and inline GitHub diff comments with `SEMGREP_FINDING`, `REPO_DOC`, and `DEPENDENCY_GRAPH` citations.
 
 ---
 
-## The Problem
+## Architecture
 
-> "AI code review tools give generic suggestions that ignore how our team actually builds software."
-
-Engineering teams waste hours reviewing PRs that touch sensitive parts of the codebase — areas with known architectural constraints, security-sensitive code paths, or complex dependencies. Generic AI tools miss all of this because they only see the diff.
-
-Cortex solves this by continuously building an engineering knowledge base from your repositories. When a PR is opened, specialized AI agents combine that knowledge with static analysis results to produce reviews that are:
-
-- **Specific** — grounded in your actual architecture and history
-- **Evidence-backed** — every finding cites its source (ADR, past incident, static analysis finding)
-- **Explainable** — developers understand *why* a suggestion is being made
-
----
-
-## Architecture Overview
-
-Cortex is built as a **9-service event-driven microservice platform**:
-
-```
+```text
 GitHub PR Opened
         │
         ▼
-  GitHub Service (validates webhook, publishes event)
-        │
-        ▼  Kafka: engineering.review.created
-  Workflow Service (creates ReviewJob, tracks lifecycle)
-        │
-        ▼  Kafka: engineering.review.created
-  Context Service (builds ReviewContext + retrieves Memory from Qdrant + Neo4j)
-        │
-        ▼  Kafka: engineering.context.bundle.ready
-  Tool Service (runs Semgrep, secret scan, dep scan, linter)
-        │
-        ▼  Kafka: engineering.tools.completed
-  AI Review Service
-        ├── PR Triage Router (decides which agents are needed)
-        ├── Security Agent (LangGraph)
-        ├── Architecture Agent (LangGraph)
-        ├── Testing Agent (LangGraph)
-        └── Consensus Agent (merges, ranks, scores)
-        │
-        ▼  Kafka: engineering.review.completed
-  GitHub Service (posts inline comments + PR summary)
-        │
-        ▼  Kafka: engineering.review.published
-  Notification Service (emails developer)
-```
+  GitHub Service (8002)          HMAC-SHA256 verification, persists PR in Postgres
+        │  Kafka: engineering.pr.opened
+        ▼
+  Workflow Service (8003)        ReviewJob lifecycle tracking in Postgres
+        │  Kafka: engineering.review.created
+        ▼
+  Context Service (8004)         PR diff + metadata + calls Indexing Service (/memory/query)
+        │                        + fetches top 5 live impacted caller files from GitHub
+        │  Redis: bundle:{jobId}:full
+        │  Kafka: engineering.context.bundle.ready
+        ▼
+  Tool Service (8005)            Runs Semgrep (p/default, p/secrets) on changed files
+        │  Redis: tools:{jobId}
+        │  Kafka: engineering.tools.completed
+        ▼
+  AI Review Service (8007)       PRTriageRouter → Security / Architecture / Testing → Consensus
+        │  Postgres (ai_svc) + Redis: review:{jobId}:final
+        │  Kafka: engineering.review.completed
+        ▼
+  GitHub Service (8002)          Maps findings to valid diff lines + posts inline review
+           Kafka: engineering.review.published
 
-**Knowledge is continuously maintained by the Indexing Service** — which clones repositories, parses ASTs, builds a knowledge graph (Neo4j), and generates vector embeddings (Qdrant) whenever a repo is connected or a PR is merged.
+Continuous Memory Loop:
+  GitHub PR Merged → engineering.pr.merged → Indexing Service (8006)
+    ├── Shallow-clones repo once (always cleaned up)
+    ├── Chunks docs/ADRs → Gemini embeddings (768-dim) → Qdrant (repository_documents)
+    ├── Parses Python/TS/JS AST (tree-sitter) → Neo4j (File -[:IMPORTS]-> File)
+    ├── Stores merged PR summary → Qdrant (pull_request_summaries)
+    └── Emits engineering.repository.indexed → Workflow Service updates indexingStatus
+```
 
 ---
 
 ## Services
 
-| # | Service | Responsibility |
-|---|---------|----------------|
-| 1 | **API Gateway** | Single entry point for frontend. JWT validation, rate limiting, routing |
-| 2 | **Auth Service** | GitHub OAuth, JWT issuance, service-account identity |
-| 3 | **GitHub Service** | Webhook receiver, GitHub API client, review publisher |
-| 4 | **Workflow Service** | ReviewJob state machine and lifecycle management |
-| 5 | **Indexing Service** | AST parsing, knowledge graph (Neo4j), embeddings (Qdrant), nightly reconciliation |
-| 6 | **Context Service** | ReviewContext builder + engineering memory retrieval + bundle aggregation |
-| 7 | **Tool Service** | Semgrep, secret scanner, dependency scanner, linter, coverage diff |
-| 8 | **AI Review Service** | PR Triage Router, Security/Architecture/Testing Agents, Consensus Agent |
-| 9 | **Notification Service** | Email notifications on review completion |
+| # | Service | Stack | Port(s) | Status | Responsibility |
+|---|---|---|---|---|---|
+| 1 | **API Gateway** | Node.js / TypeScript / Express | `8000` | Working | Single REST entry point, gRPC JWT auth, Redis rate limiting (30/min IP, 100/min org), proxies, `/metrics`, OTel |
+| 2 | **Auth Service** | Node.js / TypeScript / Express / Prisma | `8001` HTTP, `9001` gRPC | Working | GitHub OAuth 2.0 (`arctic`), RS256 JWT + rotated refresh tokens, gRPC `ValidateToken`/`GetUser`, cleanup cron |
+| 3 | **GitHub Service** | Node.js / TypeScript / Express / Prisma / Octokit | `8002` | Working | Webhook receiver (HMAC-SHA256), `pr.opened`/`pr.merged`/`repository.connected` publisher, inline PR review publisher |
+| 4 | **Workflow Service** | Node.js / TypeScript / Express / Prisma | `8003` | Working | `Repository` & `ReviewJob` state tracking, Kafka lifecycle consumer, REST APIs (`/jobs`, `/repositories`, `/retry`) |
+| 5 | **Context Service** | Node.js / TypeScript / Express / Octokit / Redis | `8004` | Working | Fetches PR diff/metadata, queries `/memory/query`, fetches live caller files from GitHub, builds Redis bundle |
+| 6 | **Tool Service** | Node.js / TypeScript / Express / Semgrep | `8005` | Working | Downloads changed PR files, executes Semgrep (`p/default`, `p/secrets`), stores JSON results in Redis |
+| 7 | **Indexing Service** | Python / FastAPI / `tree-sitter` / Qdrant / Neo4j | `8006` | Working | Dual indexer (Docs RAG + AST graph), auto re-index on `pr.merged`, PR summaries, `POST /memory/query`, 429 retry |
+| 8 | **AI Review Service** | Python / FastAPI / LangGraph / Gemini / SQLAlchemy | `8007` | Working | `PRTriageRouter`, Security/Architecture/Testing/Consensus agents, Postgres `ai_svc`, report & feedback APIs |
+| 9 | **Notification Service** | TBD | — | Planned | Placeholder shell for email notifications on `review.published` / `repository.indexed` |
+| — | **Frontend** | React 18 / Vite / TypeScript | `3000` | Working | Overview, Repositories (+ manual re-index), Reviews (+ retry & polling), Findings (+ feedback), Memory Explorer, System Health |
 
 ---
 
-## Technology Stack
+## Tech Stack
 
-| Concern | Technology |
+| Layer | Technologies |
 |---|---|
-| Backend Services | Python (FastAPI) |
-| Internal Communication | gRPC (Protocol Buffers) |
-| Event Bus | Apache Kafka |
-| Platform Database | PostgreSQL (per-service schemas) |
-| Cache & Sessions | Redis |
-| Knowledge Graph | Neo4j |
-| Vector Database | Qdrant |
-| Code Parsing | tree-sitter (Python + TypeScript, MVP) |
-| AI Framework | LangGraph |
-| LLM Providers | Google Gemini / OpenAI / Anthropic Claude (configurable per agent) |
-| Containerization | Docker + Docker Compose |
-| Observability | OpenTelemetry + Prometheus + Grafana + Jaeger |
-| Frontend | Next.js (TypeScript) |
+| **Platform Services** | Node.js 20, TypeScript, Express, Prisma, Zod, Pino, Octokit |
+| **AI & Indexing Services** | Python 3.11, FastAPI, LangGraph, Google Gemini (`gemini-2.5-flash`, `gemini-embedding-001`), `tree-sitter`, SQLAlchemy (async) |
+| **Frontend** | React 18, Vite, TypeScript, React Router, Lucide Icons |
+| **Communication** | Apache Kafka (KRaft mode), gRPC (`.proto` contracts), REST |
+| **Data Stores** | PostgreSQL (Neon, isolated per-service schemas), Redis, Qdrant (768-dim cosine), Neo4j 5 |
+| **Static Analysis** | Semgrep |
+| **Observability** | Prometheus, Grafana, Jaeger (OpenTelemetry) |
+| **Containerization** | Docker + Docker Compose |
 
 ---
 
-## Key Design Principles
+## Verified Benchmarks
 
-**1. AI reasons, deterministic systems collect data.**
-Context collection, static analysis, and memory retrieval are all deterministic. AI agents only reason over fully prepared information — they never fetch raw data.
+All numbers below were measured directly against the local Docker Compose deployment and live GitHub PR runs. See [loadtest.md](loadtest.md) for full outputs and methodology.
 
-**2. Everything is event-driven.**
-Every significant workflow transition produces a Kafka event. Services are decoupled and react independently. No service calls another service's database.
-
-**3. Every service has one responsibility.**
-GitHub Service handles all GitHub interactions. Context Service handles all context preparation. No service does two unrelated things.
-
-**4. Cost is controlled at the source.**
-The PR Triage Router runs before any LLM call and decides which agents are actually needed. A docs-only PR does not trigger the Architecture or Testing agents. Estimated 40–60% cost reduction on typical repositories.
-
-**5. Knowledge stays fresh.**
-Incremental indexing runs on every merged PR. A nightly reconciliation job detects and fixes knowledge drift caused by force pushes or direct commits to main.
-
-**6. Humans remain in control.**
-AI suggestions are advisory. Every finding includes evidence. Developers accept, reject, or modify suggestions. All feedback is stored for future improvement.
+| Benchmark | Result |
+|---|---|
+| **API Gateway throughput** (`GET /api/v1/health`, `c=50`, `30.1s`) | **`1,335.5 avg req/sec`** (`1,669` peak), **`40k` requests**, **`100% 2xx`**, **`33 ms` median / `74 ms` p99** |
+| **Redis rate limiter burst** (`30 req/min` IP limit, `c=50`, `30.2s`) | **`30` allowed (`200`)**, **`37,919` throttled (`429`)** cleanly at `1,265 req/sec` / `72 ms` p99 |
+| **Real repo indexing** (`rishanksharma09/cortex`, `repoId: 1292510319`) | **`49` docs**, **`468` Qdrant chunks**, **`230` code files**, **`323` AST `IMPORTS` edges** (`~2.9s` clone/chunk, `~2.1s` Neo4j sync, `~0.3s` Qdrant upsert; `276s` wall-clock due to Gemini Free Tier `100/min` embed quota) |
+| **Pure Neo4j 1-hop blast radius** (`PROFILE` on `cortex` graph) | **`4 ms` warm** (`122 ms` cold), **`27` DB hits**, **`64 bytes`**, returning all `5` exact callers of `kafka.client.ts` |
+| **Hybrid `POST /memory/query`** (Gemini embed + parallel Qdrant + Neo4j) | **`448.1 ms` warm median** (`525.0 ms` avg, `833.6 ms` p95) on `468` chunks / `230` files / `323` edges |
+| **End-to-end PR review** (webhook → inline GitHub comments) | **`~36–47 s`** across PR #3 (`85/100`, 3 inline), PR #4 (`95/100`, 6 findings w/ `REPO_DOC`), and Cortex self-review PR #1 (`95/100`, 3 inline w/ `SEMGREP_FINDING` + `DEPENDENCY_GRAPH`) |
+| **`PRTriageRouter` LLM savings** (`43` real commits in `cortex`) | Skipped **`3/43` docs-only commits (`7.0%`)** completely (`0` LLM calls incl. Consensus) |
 
 ---
 
 ## Repository Structure
 
-```
+```text
 cortex/
-├── services/              # All 9 microservices
-│   ├── api-gateway/
-│   ├── auth-service/
-│   ├── github-service/
-│   ├── workflow-service/
-│   ├── indexing-service/
-│   ├── context-service/
-│   ├── tool-service/
-│   ├── ai-review-service/
-│   └── notification-service/
-├── shared/
-│   └── proto/             # gRPC .proto contracts (language-agnostic)
-├── infra/                 # Docker Compose, Kafka, Postgres, Grafana
-├── frontend/              # Next.js dashboard
-├── docs/                  # Full architecture documentation
-└── Makefile               # Developer commands
+├── services/
+│   ├── api-gateway/           # Express gateway, gRPC auth client, Redis rate limiting (8000)
+│   ├── auth-service/          # GitHub OAuth, RS256 JWT, gRPC server (8001 / 9001)
+│   ├── github-service/        # Webhooks + Octokit PR review publisher (8002)
+│   ├── workflow-service/      # Job state machine + repo/job APIs (8003)
+│   ├── context-service/       # Diff/metadata + RAG memory + live caller fetch (8004)
+│   ├── tool-service/          # Isolated Semgrep runner (8005)
+│   ├── indexing-service/      # Qdrant Docs/PR RAG + tree-sitter/Neo4j graph (8006)
+│   ├── ai-review-service/     # LangGraph multi-agent review + feedback API (8007)
+│   └── notification-service/  # Placeholder shell (planned)
+├── frontend/                  # React + Vite + TypeScript dashboard (3000)
+├── shared/proto/              # Language-agnostic gRPC .proto contracts
+├── infra/                     # Infra compose (Redis, Kafka, Qdrant, Neo4j, Jaeger, Prometheus, Grafana)
+├── docs/                      # Architecture docs + screenshots (docs/assets/)
+├── docker-compose.yml         # Backend services compose file
+└── loadtest.md                # Full benchmark & load-test results
 ```
 
 ---
@@ -171,150 +149,93 @@ cortex/
 ## Getting Started
 
 ### Prerequisites
+- Docker + Docker Compose
+- Node.js 20+ (for local React dev server)
+- PostgreSQL database URL (e.g., [Neon](https://neon.tech))
+- A GitHub App (`Pull requests: Read & write`, `Contents: Read-only`, `Issues: Read-only`) + GitHub OAuth App credentials
+- A Google Gemini API key
 
-- [Docker](https://docs.docker.com/get-docker/) + Docker Compose
-- [Make](https://www.gnu.org/software/make/)
-- A GitHub account with permission to create a GitHub App
+### 1. Configure Environment Files
+Copy `.env.example` → `.env` inside each service you configure:
+- `services/auth-service/.env` (`DATABASE_URL`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_CALLBACK_URL`, `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY`, `FRONTEND_URL=http://localhost:3000`)
+- `services/github-service/.env` (`DATABASE_URL`, `GITHUB_APP_ID`, `GITHUB_WEBHOOK_SECRET`, `GITHUB_PRIVATE_KEY`)
+- `services/workflow-service/.env` (`DATABASE_URL`)
+- `services/context-service/.env` (`GITHUB_APP_ID`, `GITHUB_PRIVATE_KEY`)
+- `services/tool-service/.env` (`GITHUB_APP_ID`, `GITHUB_PRIVATE_KEY`)
+- `services/indexing-service/.env` (`GITHUB_APP_ID`, `GITHUB_PRIVATE_KEY`, `GOOGLE_API_KEY`) — Docker Compose points automatically to local Qdrant (`cortex-qdrant:6333`) and Neo4j (`cortex-neo4j:7687`)
+- `services/ai-review-service/.env` (`DATABASE_URL`, `GOOGLE_API_KEY`)
 
-### 1. Clone the repository
-
-```bash
-git clone https://github.com/rishanksharma09/cortex.git
-cd cortex
+### 2. Start Infrastructure
+```powershell
+docker compose -f infra/docker-compose.infra.yml up -d
 ```
+Wait ~15–20 seconds for Kafka and Neo4j to finish booting.
 
-### 2. Configure environment
-
-```bash
-cp infra/.env.example infra/.env
-# Edit infra/.env with your GitHub App credentials and API keys
+### 3. Start All Backend Services
+```powershell
+docker compose up -d --build
 ```
+*(After the first build, `docker compose up -d` starts everything quickly.)*
 
-### 3. Start infrastructure
-
-```bash
-# Start only databases + Kafka + Jaeger (for local service development)
-docker compose -f infra/docker-compose.infra.yml up
-
-# OR start the full platform
-docker compose -f infra/docker-compose.yml up
+### 4. Start the React Dashboard
+```powershell
+npm --prefix frontend install   # first time only
+npm --prefix frontend run dev
 ```
+Open **http://localhost:3000** and sign in with GitHub (`GITHUB_CALLBACK_URL` should be `http://localhost:8000/api/v1/auth/github/callback`).
 
-### 4. Initialize infrastructure
-
-```bash
-make init
-# Creates Kafka topics, Postgres schemas, Neo4j constraints, Qdrant collections
+### 5. Receive Live GitHub Webhooks (Optional)
+```powershell
+ngrok http 8002
 ```
+Set your GitHub App Webhook URL to `https://<your-ngrok-domain>/webhooks/github`.
 
-### 5. Run a single service locally
-
-```bash
-cd services/auth-service
-# Follow the service-specific README.md
-```
+### Useful Local Consoles
+| Tool | URL | Default Login |
+|---|---|---|
+| React Dashboard | http://localhost:3000 | GitHub OAuth |
+| API Gateway Health | http://localhost:8000/api/v1/health | — |
+| Kafka UI | http://localhost:8081 | — |
+| Qdrant Dashboard | http://localhost:6333/dashboard | — |
+| Neo4j Browser | http://localhost:7474 | `neo4j` / `cortex` |
+| Jaeger UI | http://localhost:16686 | — |
+| Prometheus | http://localhost:9090 | — |
+| Grafana | http://localhost:3001 | `admin` / `cortex` |
 
 ---
 
 ## Documentation
 
-All architecture documentation lives in [`/docs`](./docs/).
+Full design documentation lives in [`/docs`](./docs/):
 
-| Document | Description |
-|---|---|
-| [00 — Project Overview](docs/00-project-overview.md) | Vision, goals, and design philosophy |
-| [01 — Domain Model](docs/01-domain-model.md) | Core business entities and relationships |
-| [02 — Product Requirements](docs/02-product-requirements-document.md) | Functional and non-functional requirements |
-| [03 — System Architecture](docs/03-system-architecture.md) | Architectural layers, diagrams, and design principles |
-| [04 — End-to-End Workflow](docs/04-end-to-end-workflow.md) | Full lifecycle from webhook to published review |
-| [05 — Database Design](docs/05-database-design.md) | PostgreSQL schema, Redis keys, Neo4j graph, Qdrant collections |
-| [06 — Kafka Events](docs/06-kafka-events.md) | All events, payloads, topics, and consumer groups |
-| [07 — Communication Contracts](docs/07-communication-contracts.md) | REST APIs, gRPC services, and communication matrix |
-| [08 — AI System](docs/08-ai-system.md) | Agents, RAG pipeline, triage router, LangGraph |
-| [09 — Development Roadmap](docs/09-development-roadmap.md) | Phased build plan with task checklists |
-| [10 — Services Reference](docs/10-services-reference.md) | Every service: role, ownership, ports, dependencies |
-
----
-
-## Development Commands
-
-```bash
-make dev        # Start full platform locally
-make infra      # Start infrastructure only (DBs + Kafka)
-make proto      # Regenerate gRPC stubs from .proto files
-make init       # Initialize Kafka topics, DB schemas, Neo4j constraints
-make test       # Run all service tests
-make lint       # Lint all services
-make logs       # Tail logs from all services
-```
+- [00 — Project Overview](docs/00-project-overview.md)
+- [01 — Domain Model](docs/01-domain-model.md)
+- [02 — Product Requirements](docs/02-product-requirements-document.md)
+- [03 — System Architecture](docs/03-system-architecture.md)
+- [04 — End-to-End Workflow](docs/04-end-to-end-workflow.md)
+- [05 — Database Design](docs/05-database-design.md)
+- [06 — Kafka Events](docs/06-kafka-events.md)
+- [07 — Communication Contracts](docs/07-communication-contracts.md)
+- [08 — AI System](docs/08-ai-system.md)
+- [09 — Development Roadmap](docs/09-development-roadmap.md)
+- [10 — Services Reference](docs/10-services-reference.md)
+- [Load Test & Benchmark Results](loadtest.md)
 
 ---
 
-## Observability
-
-The platform ships with a full observability stack:
-
-- **Jaeger** — distributed traces (every PR review is one trace, end-to-end)
-- **Prometheus** — metrics from every service
-- **Grafana** — dashboards for review latency, LLM cost, Kafka consumer lag
-- **Loki** — structured log aggregation
-
-Every Kafka event carries a `traceContext` field so traces span across service boundaries seamlessly.
-
----
-
-## MVP Scope
-
-The MVP focuses on **GitHub Pull Request Review** for **Python and TypeScript** repositories.
-
-**In scope:**
-- GitHub App integration (webhooks + review publishing)
-- Repository indexing (AST, dependency graph, knowledge graph, embeddings)
-- PR Triage Router (cost optimization)
-- Security, Architecture, and Testing AI agents
-- Evidence-backed findings with severity scoring
-- Human feedback capture
-- Web dashboard
-
-**Out of scope for MVP:**
-- IDE plugin, chat interface, autonomous coding
-- Slack, Jira, Sentry integrations
-- Languages other than Python and TypeScript
-- CI/CD intelligence, deployment advisor
-
----
-
-## Roadmap
-
-| Version | Focus |
-|---|---|
-| **v1.0 — MVP** | GitHub PR Review (Python + TypeScript) |
-| **v2.0** | Incident analysis, deployment advisor, Slack integration |
-| **v3.0** | Engineering analytics dashboard, multi-language support |
-| **v4.0** | Full Engineering Intelligence Platform |
-
----
-
-## Contributing
-
-This project is currently in the MVP planning and development phase.
-
-If you'd like to contribute:
-1. Read the [architecture documentation](./docs/) first
-2. Check the [development roadmap](./docs/09-development-roadmap.md) to understand what's being built
-3. Open an issue to discuss your proposed change before writing code
-4. Follow the service-specific `README.md` for local development setup
+## Remaining / Planned Improvements
+- Implement **`notification-service`** (email delivery on `engineering.review.published` / `engineering.repository.indexed`)
+- Expand **`tool-service`** with `gitleaks`, `ruff`/`eslint`, `pip-audit`/`npm audit` in parallel
+- Add **Kafka startup retry + DLT/retry queues** and `eventId` idempotency across consumers
+- Track real per-agent token usage and switch LangGraph agents to async `.ainvoke()`
+- Add `/metrics` endpoints across all services + pre-built Grafana dashboards
 
 ---
 
 ## Author
 
-**Rishank Sharma**
-
-Built as a learning project to explore microservice architecture, event-driven systems, distributed tracing, and multi-agent AI systems.
-
----
+**Rishank Sharma** — built to explore microservices, event-driven architecture (Kafka), gRPC, hybrid RAG (Qdrant + Neo4j + `tree-sitter`), and multi-agent AI systems.
 
 ## License
 
-This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
+[MIT](LICENSE)
